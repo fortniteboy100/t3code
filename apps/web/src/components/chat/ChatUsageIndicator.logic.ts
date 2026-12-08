@@ -1,5 +1,5 @@
 import type { ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
-import type { LimitAccount } from "@t3tools/shared/usageLimits";
+import { isFiveHourUsageWindow, type LimitAccount } from "@t3tools/shared/usageLimits";
 
 type UsageWindows = Partial<Record<"session" | "weekly" | "fallback", ServerProviderUsageWindow>>;
 
@@ -12,10 +12,12 @@ export function collectChatUsageLimits(accounts: readonly LimitAccount[]) {
   const byDriver = new Map<ServerProvider["driver"], UsageWindows>();
   for (const { driver, limits } of accounts) {
     for (const window of limits.windows) {
-      const { kind, windowDurationMins } = window;
-      const isFiveHour =
-        kind === "session" && (windowDurationMins === undefined || windowDurationMins === 300);
-      const slot = kind === "weekly" || isFiveHour ? kind : "fallback";
+      const slot =
+        window.kind === "weekly"
+          ? "weekly"
+          : isFiveHourUsageWindow(window)
+            ? "session"
+            : "fallback";
       const windows = byDriver.get(driver) ?? {};
       const previous = windows[slot];
       if (previous === undefined || window.usedPercent > previous.usedPercent) {

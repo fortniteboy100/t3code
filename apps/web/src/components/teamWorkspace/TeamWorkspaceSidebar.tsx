@@ -13,7 +13,6 @@ import {
   MonitorIcon,
   RefreshCwIcon,
   Settings2Icon,
-  UsersIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -24,7 +23,6 @@ import { cn } from "../../lib/utils";
 import {
   useTeamBoard,
   useTeamWorkspace,
-  useWorkspaceView,
   type TeamMachine,
   type TeamWorkspaceState,
 } from "../../state/teamWorkspace";
@@ -38,44 +36,7 @@ import { TeamCurrentChat } from "./TeamCurrentChat";
 import { TeamThreadTreeRow, type TeamTreeState } from "./TeamThreadTree";
 import { useOpenTeamThread } from "./teamWorkspacePresentation";
 import { openTeamSetup } from "./teamWorkspaceUi";
-
-/** The switch between the two views, labelled in words in both. */
-function WorkspaceViewSwitch({ className }: { className?: string }) {
-  const gt = useGT();
-  const [view, setView] = useWorkspaceView();
-  return (
-    <div
-      role="radiogroup"
-      aria-label={gt`Sidebar view`}
-      className={cn("grid grid-cols-2 gap-0.5 rounded-lg border bg-muted/40 p-0.5", className)}
-    >
-      {(["team", "full"] as const).map((option) => (
-        <button
-          key={option}
-          type="button"
-          role="radio"
-          aria-checked={view === option}
-          className={cn(
-            "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            view === option
-              ? "bg-background text-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-          onClick={() => setView(option)}
-        >
-          {option === "team" ? (
-            <>
-              <UsersIcon aria-hidden className="size-3.5" />
-              {gt`Team`}
-            </>
-          ) : (
-            gt`Full T3`
-          )}
-        </button>
-      ))}
-    </div>
-  );
-}
+import { WorkspaceViewSwitch } from "./WorkspaceViewSwitch";
 
 function machineStateText(gt: ReturnType<typeof useGT>, machine: TeamMachine): string {
   switch (machine.state) {
@@ -327,8 +288,15 @@ export default function TeamWorkspaceSidebar() {
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <div className="flex flex-col gap-2">
+              <WorkspaceViewSwitch />
               <div className="flex items-center gap-1.5">
-                <WorkspaceViewSwitch className="flex-1" />
+                {team.home ? (
+                  <p className="flex-1 truncate px-1 text-2xs text-muted-foreground">
+                    <T>
+                      Team <Var>{team.home.teamName}</Var>
+                    </T>
+                  </p>
+                ) : null}
                 <Button
                   size="icon-sm"
                   variant="ghost"
@@ -338,13 +306,6 @@ export default function TeamWorkspaceSidebar() {
                   <Settings2Icon aria-hidden />
                 </Button>
               </div>
-              {team.home ? (
-                <p className="truncate px-1 text-2xs text-muted-foreground">
-                  <T>
-                    Team <Var>{team.home.teamName}</Var>
-                  </T>
-                </p>
-              ) : null}
             </div>
           </SidebarGroup>
         }

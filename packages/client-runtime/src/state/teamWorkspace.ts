@@ -24,6 +24,11 @@ export function createTeamWorkspaceEnvironmentAtoms<R, E>(
     staleTimeMs: 5_000,
     refreshIntervalMs: 15_000,
   });
+  const usage = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:team-workspace:usage",
+    tag: TEAM_WORKSPACE_WS_METHODS.getUsageSummary,
+    staleTimeMs: 60_000,
+  });
   const candidates = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:team-workspace:candidates",
     tag: TEAM_WORKSPACE_WS_METHODS.listCandidates,
@@ -39,12 +44,14 @@ export function createTeamWorkspaceEnvironmentAtoms<R, E>(
   const refreshThreads = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
     Effect.sync(() => {
       registry.refresh(shared({ environmentId, input: {} }));
+      registry.refresh(shared({ environmentId, input: { includeActivity: true } }));
       registry.refresh(candidates({ environmentId, input: {} }));
     });
   const refreshProfile = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
     Effect.sync(() => {
       registry.refresh(profile({ environmentId, input: {} }));
       registry.refresh(shared({ environmentId, input: {} }));
+      registry.refresh(shared({ environmentId, input: { includeActivity: true } }));
       registry.refresh(candidates({ environmentId, input: {} }));
       registry.refresh(posts({ environmentId, input: {} }));
     });
@@ -54,6 +61,7 @@ export function createTeamWorkspaceEnvironmentAtoms<R, E>(
   return {
     profile,
     shared,
+    usage,
     candidates,
     posts,
     refreshPosts,
