@@ -294,6 +294,7 @@ const RPC_AGGREGATES = {
   [TEAM_WORKSPACE_WS_METHODS.getProfile]: "team-workspace",
   [TEAM_WORKSPACE_WS_METHODS.setProfile]: "team-workspace",
   [TEAM_WORKSPACE_WS_METHODS.listShared]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.getUsageSummary]: "team-workspace",
   [TEAM_WORKSPACE_WS_METHODS.listCandidates]: "team-workspace",
   [TEAM_WORKSPACE_WS_METHODS.updateThread]: "team-workspace",
   [TEAM_WORKSPACE_WS_METHODS.listPosts]: "team-workspace",

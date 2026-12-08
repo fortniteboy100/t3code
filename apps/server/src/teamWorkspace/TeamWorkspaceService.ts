@@ -1,9 +1,11 @@
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
+  orchestrationV2RunWorkStartedAt,
   type EnvironmentId,
   type OrchestrationV2ThreadShell,
   type TeamBoardPost,
+  type TeamActivityRun,
   type TeamCandidateThread,
   type TeamPostPin,
   type TeamSharedThread,
@@ -28,6 +30,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
+const RECENT_ACTIVITY_DAYS = 7;
+
 export class TeamWorkspaceService extends Context.Service<
   TeamWorkspaceService,
   {
@@ -38,7 +42,9 @@ export class TeamWorkspaceService extends Context.Service<
     readonly setProfile: (
       input: TeamWorkspaceProfileInput,
     ) => Effect.Effect<TeamWorkspaceProfile, TeamWorkspaceError>;
-    readonly listShared: () => Effect.Effect<TeamWorkspaceListSharedResult, TeamWorkspaceError>;
+    readonly listShared: (
+      includeActivity?: boolean,
+    ) => Effect.Effect<TeamWorkspaceListSharedResult, TeamWorkspaceError>;
     readonly listCandidates: () => Effect.Effect<
       { readonly threads: ReadonlyArray<TeamCandidateThread> },
       TeamWorkspaceError
@@ -271,11 +277,56 @@ export const layer = Layer.effect(
       team: meta ?? null,
     });
 
-    const listShared = Effect.fn("TeamWorkspaceService.listShared")(function* () {
+    const readActivityRun = Effect.fn("TeamWorkspaceService.readActivityRun")(function* (
+      shell: OrchestrationV2ThreadShell,
+    ) {
+      const runId = shell.activeRunId ?? shell.latestRunId;
+      const status = shell.activityRunStatus ?? shell.status;
+      const fallback: TeamActivityRun = {
+        ...(runId == null ? {} : { runId }),
+        status,
+        model: { requested: shell.modelSelection?.model ?? null, executed: null },
+        startedAt:
+          shell.activityRunStartedAt ??
+          shell.latestRunStartedAt ??
+          shell.latestRunRequestedAt ??
+          shell.createdAt,
+        completedAt: shell.latestRunCompletedAt ?? null,
+      };
+      if (runId == null) return fallback;
+      const { runs } = yield* projections.getThreadRecords(shell.id, ["runs"], {
+        runIds: [runId],
+      });
+      const run = runs[0];
+      if (run === undefined) return fallback;
+      const providerRecords =
+        run.rootNodeId === null
+          ? null
+          : yield* projections.getRunProviderRecords(shell.id, run.id, run.rootNodeId);
+      return {
+        runId,
+        ...(run.delegatedTaskId === undefined ? {} : { delegatedTaskId: run.delegatedTaskId }),
+        status,
+        model: {
+          requested: run.modelSelection.model,
+          executed:
+            providerRecords?.providerTurns.findLast((turn) => turn.model !== undefined)?.model ??
+            null,
+        },
+        startedAt: orchestrationV2RunWorkStartedAt(run),
+        completedAt: run.completedAt,
+      } satisfies TeamActivityRun;
+    });
+
+    const listShared = Effect.fn("TeamWorkspaceService.listShared")(function* (
+      includeActivity = false,
+    ) {
       const profile = yield* readProfile().pipe(Effect.mapError(storage("Could not read profile")));
       if (profile === null || profile.projectId === null) {
         return { environmentId, profile, threads: [] };
       }
+      const observedAt = includeActivity ? yield* DateTime.now : undefined;
+      const since = observedAt && DateTime.subtract(observedAt, { days: RECENT_ACTIVITY_DAYS });
       const projectId = profile.projectId;
       const meta = yield* readAllMeta().pipe(Effect.mapError(storage("Could not read threads")));
       const entries = yield* projections
@@ -292,9 +343,66 @@ export const layer = Layer.effect(
           .getThreadShell(threadId)
           .pipe(Effect.mapError(storage("Could not read thread")));
         if (shell === null || shell.projectId !== projectId) continue;
-        threads.push(toSharedThread(shell, visibility, meta.get(threadId)));
+        const thread = toSharedThread(shell, visibility, meta.get(threadId));
+        if (since === undefined || thread.providerNative) {
+          threads.push(thread);
+          continue;
+        }
+        const tasks = yield* projections
+          .listRecentAppOwnedTasks(threadId, since)
+          .pipe(Effect.mapError(storage("Could not read delegated tasks")));
+        const isActivityThread =
+          (thread.team?.master === true && !thread.archived) ||
+          thread.delegatedFrom != null ||
+          thread.lineage.relationshipToParent === "subagent";
+        const activityRun =
+          isActivityThread &&
+          (thread.awaitingInput ||
+            shell.activeRunId != null ||
+            DateTime.isGreaterThanOrEqualTo(thread.updatedAt, since))
+            ? yield* readActivityRun(shell).pipe(
+                Effect.mapError(storage("Could not read activity")),
+              )
+            : undefined;
+        threads.push({
+          ...thread,
+          ...(activityRun === undefined ? {} : { activityRun }),
+          ...(tasks.length === 0
+            ? {}
+            : {
+                tasks: tasks.map((task) => ({
+                  id: task.id,
+                  title: task.remoteChild?.title ?? task.title,
+                  status: task.status,
+                  startedAt: task.startedAt,
+                  completedAt: task.completedAt,
+                  updatedAt: task.updatedAt,
+                  child: task.remoteChild
+                    ? {
+                        environmentId: task.remoteChild.environmentId,
+                        threadId: task.remoteChild.threadId,
+                      }
+                    : task.childThreadId === null
+                      ? null
+                      : { environmentId, threadId: task.childThreadId },
+                  remoteLabel: task.remoteChild?.label ?? null,
+                  ...(task.remoteChild?.runId === undefined
+                    ? {}
+                    : { childRunId: task.remoteChild.runId }),
+                  model: {
+                    requested: task.modelSelection?.model ?? task.model,
+                    executed: task.executedModel ?? null,
+                  },
+                })),
+              }),
+        });
       }
-      return { environmentId, profile, threads };
+      return {
+        environmentId,
+        profile,
+        threads,
+        ...(observedAt === undefined ? {} : { observedAt }),
+      };
     });
 
     const listCandidates = Effect.fn("TeamWorkspaceService.listCandidates")(function* () {

@@ -688,6 +688,10 @@ export interface ProjectionStoreV2Shape {
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  readonly listRecentAppOwnedTasks: (
+    threadId: ThreadId,
+    since: DateTime.Utc,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, ProjectionStoreV2Error>;
   /** The thread that delegated this app-owned task. */
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
@@ -8105,6 +8109,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.map((rows) => [...new Set(rows.map((row) => ThreadId.make(row.child_thread_id)))]),
         Effect.mapError(controlReadError(threadId)),
       );
+    const listRecentAppOwnedTasks: ProjectionStoreV2Shape["listRecentAppOwnedTasks"] = (
+      threadId,
+      since,
+    ) =>
+      sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_subagents
+        WHERE thread_id = ${threadId} AND origin = 'app_owned'
+          AND (status IN ('idle', 'pending', 'running', 'waiting')
+            OR COALESCE(completed_at, updated_at) >= ${DateTime.formatIso(since)})`.pipe(
+        Effect.flatMap(decodeRows(decodeSubagentPayload, threadId)),
+        Effect.mapError(controlReadError(threadId)),
+      );
     // Subagents and side chats share their parent's root, so the root index bounds the read.
     const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
       sql<{ readonly thread_id: string; readonly parent_thread_id: string }>`SELECT
@@ -12253,6 +12268,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSubagentCount: readOnReader(getSubagentCount),
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
+      listRecentAppOwnedTasks: readOnReader(listRecentAppOwnedTasks),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),

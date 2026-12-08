@@ -5,20 +5,27 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
   ProjectId,
+  ProviderDriverKind,
+  TEAM_WORKSPACE_WS_METHODS,
   type TeamBoardPost,
   ThreadId,
+  UsageLimitSourceId,
+  WsTeamWorkspaceGetUsageSummaryRpc,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcTest from "effect/rpc/RpcTest";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as TeamWorkspaceService from "./TeamWorkspaceService.ts";
+import { getTeamUsageSummary } from "./TeamWorkspaceUsage.ts";
 
 const here = EnvironmentId.make("env-pc-a");
 const elsewhere = EnvironmentId.make("env-pc-b");
@@ -75,6 +82,7 @@ const projectionLayer = (fixtures: ReadonlyArray<Fixture>) => {
       ),
     getThreadShell: (threadId) => Effect.succeed(byId.get(threadId) ?? null),
     findThread: (threadId) => Effect.succeed(byId.get(threadId) ?? null),
+    listRecentAppOwnedTasks: () => Effect.succeed([]),
   });
 };
 
@@ -129,6 +137,89 @@ const fixtures: ReadonlyArray<Fixture> = [
 ];
 
 it.layer(NodeServices.layer)("TeamWorkspaceService", (it) => {
+  it.effect("serves redacted cached usage for the configured team through the read RPC", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at));
+      const team = yield* setUp();
+      const rpcs = RpcGroup.make(WsTeamWorkspaceGetUsageSummaryRpc);
+      const checkedAt = DateTime.formatIso(at);
+      const resetsAt = "2026-12-01T05:00:00.000Z";
+      const client = yield* RpcTest.makeClient(rpcs).pipe(
+        Effect.provide(
+          rpcs.toLayer({
+            [TEAM_WORKSPACE_WS_METHODS.getUsageSummary]: ({ teamId }) =>
+              getTeamUsageSummary(
+                team,
+                { getProviders: Effect.succeed([]) },
+                {
+                  current: Effect.succeed([
+                    {
+                      id: UsageLimitSourceId.make("fixture-source"),
+                      kind: "cliproxy",
+                      label: "Private workspace",
+                      endpoint: "https://private.example",
+                      checkedAt,
+                      accounts: [
+                        {
+                          id: "private-account",
+                          email: "private@example.test",
+                          workspaceId: "private-workspace",
+                          driver: ProviderDriverKind.make("codex"),
+                          usageLimits: {
+                            checkedAt,
+                            credentialFingerprint: "private-fingerprint",
+                            windows: [
+                              {
+                                id: "session",
+                                label: "Private session",
+                                kind: "session",
+                                usedPercent: 61.5,
+                                resetsAt,
+                              },
+                              {
+                                id: "week",
+                                label: "Private week",
+                                kind: "weekly",
+                                usedPercent: 39,
+                              },
+                              {
+                                id: "short",
+                                label: "Short limit",
+                                kind: "session",
+                                windowDurationMins: 60,
+                                usedPercent: 100,
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  ]),
+                },
+                teamId,
+              ),
+          }),
+        ),
+      );
+      const result = yield* client[TEAM_WORKSPACE_WS_METHODS.getUsageSummary]({
+        teamId: "aero-open",
+      });
+      assert.deepStrictEqual(result, {
+        providers: [
+          {
+            driver: ProviderDriverKind.make("codex"),
+            session: { usedPercent: 61.5, resetsAt, checkedAt, stale: false },
+            weekly: { usedPercent: 39, checkedAt, stale: false },
+          },
+        ],
+      });
+      const denied = yield* Effect.result(
+        client[TEAM_WORKSPACE_WS_METHODS.getUsageSummary]({ teamId: "other-team" }),
+      );
+      assert.strictEqual(denied._tag, "Failure");
+    }).pipe(Effect.provide(serviceLayer([], SqlitePersistence.layerMemory))),
+  );
+
   it.effect("lists only shared chats, their delegated work and work delegated here", () =>
     Effect.gen(function* () {
       const team = yield* TeamWorkspaceService.TeamWorkspaceService;
@@ -151,6 +242,14 @@ it.layer(NodeServices.layer)("TeamWorkspaceService", (it) => {
       const master = listed.threads.find((thread) => thread.threadId === "master");
       assert.deepStrictEqual(master?.team?.owner, matthew);
       assert.isTrue(master?.team?.shared);
+      assert.isUndefined(listed.observedAt);
+
+      const activity = yield* team.listShared(true);
+      assert.isDefined(activity.observedAt);
+      assert.deepStrictEqual(
+        activity.threads.map((thread) => thread.threadId),
+        listed.threads.map((thread) => thread.threadId),
+      );
     }).pipe(Effect.provide(serviceLayer(fixtures, SqlitePersistence.layerMemory))),
   );
 

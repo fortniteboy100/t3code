@@ -9,8 +9,11 @@ import {
 } from "./auth.ts";
 import {
   EnvironmentId,
+  IsoDateTime,
   MessageId,
+  NodeId,
   ProjectId,
+  RunId,
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
@@ -19,7 +22,10 @@ import {
   OrchestrationV2AppThreadLineage,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2ShellThreadStatus,
+  OrchestrationV2Subagent,
 } from "./orchestrationV2.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
+import { ServerProviderUsageWindow } from "./providerUsageLimits.ts";
 
 /**
  * Team workspace: people, the chats they designate as masters, and the work those masters
@@ -101,6 +107,35 @@ export type TeamThreadMeta = typeof TeamThreadMeta.Type;
 export const TeamThreadVisibility = Schema.Literals(["shared", "delegated"]);
 export type TeamThreadVisibility = typeof TeamThreadVisibility.Type;
 
+const TeamActivityModel = Schema.Struct({
+  requested: Schema.NullOr(Schema.String),
+  executed: Schema.NullOr(Schema.String),
+});
+
+export const TeamDelegatedTask = Schema.Struct({
+  id: OrchestrationV2Subagent.fields.id,
+  title: OrchestrationV2Subagent.fields.title,
+  status: OrchestrationV2Subagent.fields.status,
+  startedAt: OrchestrationV2Subagent.fields.startedAt,
+  completedAt: OrchestrationV2Subagent.fields.completedAt,
+  updatedAt: OrchestrationV2Subagent.fields.updatedAt,
+  child: Schema.NullOr(TeamThreadRef),
+  remoteLabel: Schema.NullOr(Schema.String),
+  childRunId: Schema.optional(RunId),
+  model: TeamActivityModel,
+});
+export type TeamDelegatedTask = typeof TeamDelegatedTask.Type;
+
+const TeamActivityRun = Schema.Struct({
+  runId: Schema.optional(RunId),
+  delegatedTaskId: Schema.optional(NodeId),
+  status: OrchestrationV2ShellThreadStatus,
+  model: TeamActivityModel,
+  startedAt: Schema.DateTimeUtc,
+  completedAt: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type TeamActivityRun = typeof TeamActivityRun.Type;
+
 export const TeamSharedThread = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -117,6 +152,8 @@ export const TeamSharedThread = Schema.Struct({
   providerNative: Schema.Boolean,
   visibility: TeamThreadVisibility,
   team: Schema.NullOr(TeamThreadMeta),
+  activityRun: Schema.optional(TeamActivityRun),
+  tasks: Schema.optional(Schema.Array(TeamDelegatedTask)),
 });
 export type TeamSharedThread = typeof TeamSharedThread.Type;
 
@@ -124,8 +161,29 @@ export const TeamWorkspaceListSharedResult = Schema.Struct({
   environmentId: EnvironmentId,
   profile: Schema.NullOr(TeamWorkspaceProfile),
   threads: Schema.Array(TeamSharedThread),
+  observedAt: Schema.optional(Schema.DateTimeUtc),
 });
 export type TeamWorkspaceListSharedResult = typeof TeamWorkspaceListSharedResult.Type;
+
+const TeamUsageReading = Schema.Struct({
+  usedPercent: ServerProviderUsageWindow.fields.usedPercent,
+  resetsAt: ServerProviderUsageWindow.fields.resetsAt,
+  checkedAt: IsoDateTime,
+  stale: Schema.Boolean,
+});
+export type TeamUsageReading = typeof TeamUsageReading.Type;
+
+const TeamProviderUsage = Schema.Struct({
+  driver: ProviderDriverKind,
+  session: Schema.NullOr(TeamUsageReading),
+  weekly: Schema.NullOr(TeamUsageReading),
+});
+export type TeamProviderUsage = typeof TeamProviderUsage.Type;
+
+export const TeamWorkspaceUsageSummary = Schema.Struct({
+  providers: Schema.Array(TeamProviderUsage),
+});
+export type TeamWorkspaceUsageSummary = typeof TeamWorkspaceUsageSummary.Type;
 
 /** A thread of the project, for the operator choosing what to share. Never served to viewers. */
 export const TeamCandidateThread = Schema.Struct({
@@ -201,6 +259,7 @@ export const TEAM_WORKSPACE_WS_METHODS = {
   getProfile: "teamWorkspace.getProfile",
   setProfile: "teamWorkspace.setProfile",
   listShared: "teamWorkspace.listShared",
+  getUsageSummary: "teamWorkspace.getUsageSummary",
   listCandidates: "teamWorkspace.listCandidates",
   updateThread: "teamWorkspace.updateThread",
   listPosts: "teamWorkspace.listPosts",
@@ -227,10 +286,19 @@ export const WsTeamWorkspaceSetProfileRpc = Rpc.make(TEAM_WORKSPACE_WS_METHODS.s
 });
 
 export const WsTeamWorkspaceListSharedRpc = Rpc.make(TEAM_WORKSPACE_WS_METHODS.listShared, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeActivity: Schema.optional(Schema.Boolean) }),
   success: TeamWorkspaceListSharedResult,
   error: errors,
 });
+
+export const WsTeamWorkspaceGetUsageSummaryRpc = Rpc.make(
+  TEAM_WORKSPACE_WS_METHODS.getUsageSummary,
+  {
+    payload: Schema.Struct({ teamId: TeamId }),
+    success: TeamWorkspaceUsageSummary,
+    error: errors,
+  },
+);
 
 export const WsTeamWorkspaceListCandidatesRpc = Rpc.make(TEAM_WORKSPACE_WS_METHODS.listCandidates, {
   payload: Schema.Struct({}),
@@ -284,6 +352,7 @@ export const WsTeamWorkspaceMergePostsRpc = Rpc.make(TEAM_WORKSPACE_WS_METHODS.m
 export const TEAM_WORKSPACE_READ_RPC_SCOPES = {
   [TEAM_WORKSPACE_WS_METHODS.getProfile]: AuthOrchestrationReadScope,
   [TEAM_WORKSPACE_WS_METHODS.listShared]: AuthOrchestrationReadScope,
+  [TEAM_WORKSPACE_WS_METHODS.getUsageSummary]: AuthOrchestrationReadScope,
   [TEAM_WORKSPACE_WS_METHODS.listCandidates]: AuthSettingsWriteScope,
   [TEAM_WORKSPACE_WS_METHODS.listPosts]: AuthOrchestrationReadScope,
 } as const;

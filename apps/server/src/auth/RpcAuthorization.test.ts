@@ -89,6 +89,7 @@ describe("RPC authorization scopes", () => {
     for (const method of [
       TEAM_WORKSPACE_WS_METHODS.getProfile,
       TEAM_WORKSPACE_WS_METHODS.listShared,
+      TEAM_WORKSPACE_WS_METHODS.getUsageSummary,
       TEAM_WORKSPACE_WS_METHODS.listPosts,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);

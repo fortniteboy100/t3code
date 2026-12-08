@@ -344,6 +344,7 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import { getTeamUsageSummary } from "./teamWorkspace/TeamWorkspaceUsage.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -3187,7 +3188,10 @@ export const layerWsRpc = (
           ),
         [TEAM_WORKSPACE_WS_METHODS.getProfile]: () => teamWorkspace.getProfile(),
         [TEAM_WORKSPACE_WS_METHODS.setProfile]: (input) => teamWorkspace.setProfile(input),
-        [TEAM_WORKSPACE_WS_METHODS.listShared]: () => teamWorkspace.listShared(),
+        [TEAM_WORKSPACE_WS_METHODS.listShared]: ({ includeActivity }) =>
+          teamWorkspace.listShared(includeActivity),
+        [TEAM_WORKSPACE_WS_METHODS.getUsageSummary]: ({ teamId }) =>
+          getTeamUsageSummary(teamWorkspace, providerRegistry, usageLimitSources, teamId),
         [TEAM_WORKSPACE_WS_METHODS.listCandidates]: () => teamWorkspace.listCandidates(),
         [TEAM_WORKSPACE_WS_METHODS.updateThread]: (input) => teamWorkspace.updateThread(input),
         [TEAM_WORKSPACE_WS_METHODS.listPosts]: () => teamWorkspace.listPosts(),

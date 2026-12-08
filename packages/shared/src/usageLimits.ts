@@ -13,6 +13,7 @@ import {
   type ServerProvider,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
+  type TeamUsageReading,
   type UsageLimitSourceAccount,
   type UsageLimitSourceSnapshot,
   type UsageLimitSourceSnapshots,
@@ -23,6 +24,25 @@ import * as DateTime from "effect/DateTime";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
+
+export function isFiveHourUsageWindow(
+  window: Pick<ServerProviderUsageWindow, "kind" | "windowDurationMins">,
+): boolean {
+  return (
+    window.kind === "session" &&
+    (window.windowDurationMins === undefined || window.windowDurationMins === 300)
+  );
+}
+
+export function isUsageReadingStale(
+  reading: Pick<TeamUsageReading, "checkedAt" | "resetsAt">,
+  now: number,
+): boolean {
+  return (
+    now - Date.parse(reading.checkedAt) >= 15 * MINUTE ||
+    (reading.resetsAt !== undefined && Date.parse(reading.resetsAt) <= now)
+  );
+}
 
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
