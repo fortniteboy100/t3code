@@ -42,6 +42,9 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
+import TeamWorkspaceSidebar from "./teamWorkspace/TeamWorkspaceSidebar";
+import { TeamWorkspaceDialogs } from "./teamWorkspace/TeamWorkspaceDialogs";
+import { useWorkspaceView } from "../state/teamWorkspace";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -428,6 +431,8 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
+  // The Team view swaps only the sidebar: the chat, composer, drafts and scroll stay as they are.
+  const [workspaceView] = useWorkspaceView();
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -503,13 +508,18 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              {workspaceView === "team" ? (
+                <TeamWorkspaceSidebar />
+              ) : (
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              )}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
+        {workspaceView === "team" ? <TeamWorkspaceDialogs /> : null}
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

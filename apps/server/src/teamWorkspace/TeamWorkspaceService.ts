@@ -112,7 +112,7 @@ const ensureTables = (sql: SqlClient.SqlClient) =>
   );
 
 /** Masters are always shared: designating one is choosing to show it to the team. */
-export function applyThreadPatch(
+function applyThreadPatch(
   current: TeamThreadMeta | null,
   patch: TeamThreadPatch,
   input: { readonly now: DateTime.Utc; readonly nextMasterOrder: number },
@@ -141,7 +141,7 @@ export function applyThreadPatch(
 }
 
 /** The resolved state another machine recorded replaces ours only when it is newer. */
-export function mergeIncomingPost(
+function mergeIncomingPost(
   existing: TeamBoardPost | null,
   incoming: TeamBoardPost,
 ): TeamBoardPost | null {
@@ -161,7 +161,7 @@ type ListedEntry = {
  * work another environment delegated into this one. Everything else stays out, however it is
  * named. Forks are not delegation and stay out unless shared themselves.
  */
-export function selectVisibleThreads(input: {
+function selectVisibleThreads(input: {
   readonly entries: ReadonlyArray<ListedEntry>;
   readonly meta: ReadonlyMap<ThreadId, TeamThreadMeta>;
   readonly environmentId: EnvironmentId;

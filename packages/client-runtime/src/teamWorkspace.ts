@@ -39,7 +39,7 @@ export interface TeamParentLink {
  * subagent's parent, then the linked environment's thread that delegated it. Only an old thread
  * without either uses the association someone set by hand. Forks are not delegation.
  */
-export function teamParentOf(
+function teamParentOf(
   environmentId: EnvironmentId,
   thread: Pick<TeamSharedThread, "lineage" | "delegatedFrom" | "team">,
 ): TeamParentLink | null {

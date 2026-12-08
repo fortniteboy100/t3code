@@ -64,6 +64,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { PinToBoardButton } from "../teamWorkspace/TeamBoard";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -955,6 +956,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             variant="ghost"
           />
         )}
+        {plainText ? (
+          <PinToBoardButton threadRef={ctx.threadRef} messageId={row.message.id} text={plainText} />
+        ) : null}
       </div>
     </div>
   );

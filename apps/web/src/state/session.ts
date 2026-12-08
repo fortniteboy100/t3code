@@ -91,6 +91,31 @@ export function useEnvironmentsWithScope(
   );
 }
 
+const environmentsDenyingScopeAtom = Atom.family((key: string) => {
+  const [scope, idsKey = ""] = key.split(/\n(.*)/s) as [AuthEnvironmentScope, string?];
+  const ids = idsKey === "" ? [] : (idsKey.split("\n") as EnvironmentId[]);
+  const statesAtom = environmentSessionStatesAtom(idsKey);
+  return Atom.make((get) => {
+    const states = get(statesAtom);
+    return new Set(ids.filter((_, index) => sessionDeniesScope(states[index]!, scope)));
+  }).pipe(Atom.withLabel(`web-environments-denying-scope:${key}`));
+});
+
+/**
+ * The environments whose host has answered without the scope. One in neither this set nor
+ * `useEnvironmentsWithScope` has not answered yet.
+ */
+export function useEnvironmentsDenyingScope(
+  environments: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
+  scope: AuthEnvironmentScope,
+): ReadonlySet<EnvironmentId> {
+  return useAtomValue(
+    environmentsDenyingScopeAtom(
+      `${scope}\n${environmentIdsKey(environments.map(({ environmentId }) => environmentId))}`,
+    ),
+  );
+}
+
 export function readEnvironmentScope(
   environmentId: EnvironmentId,
   scope: AuthEnvironmentScope,

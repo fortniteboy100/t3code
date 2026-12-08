@@ -23,6 +23,7 @@ import {
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
+  TEAM_WORKSPACE_WS_METHODS,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -81,6 +82,31 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.previewStopLocalServer,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);
+    }
+  });
+
+  it("lets a read-only connection see shared team chats and the board, never every chat", () => {
+    for (const method of [
+      TEAM_WORKSPACE_WS_METHODS.getProfile,
+      TEAM_WORKSPACE_WS_METHODS.listShared,
+      TEAM_WORKSPACE_WS_METHODS.listPosts,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+    // Every chat of the project, shared or not, goes only to whoever runs the machine's settings.
+    for (const method of [
+      TEAM_WORKSPACE_WS_METHODS.listCandidates,
+      TEAM_WORKSPACE_WS_METHODS.setProfile,
+      TEAM_WORKSPACE_WS_METHODS.updateThread,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthSettingsWriteScope);
+    }
+    for (const method of [
+      TEAM_WORKSPACE_WS_METHODS.createPost,
+      TEAM_WORKSPACE_WS_METHODS.setPostResolved,
+      TEAM_WORKSPACE_WS_METHODS.mergePosts,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
   });
 
