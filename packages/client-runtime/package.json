@@ -364,6 +364,14 @@
       "types": "./src/state/peerLinks.ts",
       "default": "./src/state/peerLinks.ts"
     },
+    "./state/teamWorkspace": {
+      "types": "./src/state/teamWorkspace.ts",
+      "default": "./src/state/teamWorkspace.ts"
+    },
+    "./team-workspace": {
+      "types": "./src/teamWorkspace.ts",
+      "default": "./src/teamWorkspace.ts"
+    },
     "./state/environmentHttpAuth": {
       "types": "./src/state/environmentHttpAuth.ts",
       "default": "./src/state/environmentHttpAuth.ts"

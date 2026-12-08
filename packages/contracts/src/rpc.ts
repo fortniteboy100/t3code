@@ -515,6 +515,17 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import {
+  WsTeamWorkspaceCreatePostRpc,
+  WsTeamWorkspaceGetProfileRpc,
+  WsTeamWorkspaceListCandidatesRpc,
+  WsTeamWorkspaceListPostsRpc,
+  WsTeamWorkspaceListSharedRpc,
+  WsTeamWorkspaceMergePostsRpc,
+  WsTeamWorkspaceSetPostResolvedRpc,
+  WsTeamWorkspaceSetProfileRpc,
+  WsTeamWorkspaceUpdateThreadRpc,
+} from "./teamWorkspace.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -2962,4 +2973,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsTeamWorkspaceGetProfileRpc,
+  WsTeamWorkspaceSetProfileRpc,
+  WsTeamWorkspaceListSharedRpc,
+  WsTeamWorkspaceListCandidatesRpc,
+  WsTeamWorkspaceUpdateThreadRpc,
+  WsTeamWorkspaceListPostsRpc,
+  WsTeamWorkspaceCreatePostRpc,
+  WsTeamWorkspaceSetPostResolvedRpc,
+  WsTeamWorkspaceMergePostsRpc,
 ).middleware(RpcScopeAuthorization);

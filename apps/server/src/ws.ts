@@ -134,6 +134,7 @@ import {
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
+  TEAM_WORKSPACE_WS_METHODS,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -166,6 +167,7 @@ import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
+import * as TeamWorkspaceService from "./teamWorkspace/TeamWorkspaceService.ts";
 import {
   applyShellStreamWireOptions,
   bufferShellLiveStream,
@@ -2050,6 +2052,7 @@ export const layerWsRpc = (
       const secretRequests = yield* SecretRequests.SecretRequests;
       const feedbackStore = yield* FeedbackStore.FeedbackStore;
       const guestShares = yield* GuestShareService.GuestShareService;
+      const teamWorkspace = yield* TeamWorkspaceService.TeamWorkspaceService;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const issues = yield* IssueService.IssueService;
       const threadIssues = yield* ThreadIssueService.ThreadIssueService;
@@ -3182,6 +3185,16 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(guestShares.create(input)),
           ),
+        [TEAM_WORKSPACE_WS_METHODS.getProfile]: () => teamWorkspace.getProfile(),
+        [TEAM_WORKSPACE_WS_METHODS.setProfile]: (input) => teamWorkspace.setProfile(input),
+        [TEAM_WORKSPACE_WS_METHODS.listShared]: () => teamWorkspace.listShared(),
+        [TEAM_WORKSPACE_WS_METHODS.listCandidates]: () => teamWorkspace.listCandidates(),
+        [TEAM_WORKSPACE_WS_METHODS.updateThread]: (input) => teamWorkspace.updateThread(input),
+        [TEAM_WORKSPACE_WS_METHODS.listPosts]: () => teamWorkspace.listPosts(),
+        [TEAM_WORKSPACE_WS_METHODS.createPost]: (input) => teamWorkspace.createPost(input),
+        [TEAM_WORKSPACE_WS_METHODS.setPostResolved]: (input) =>
+          teamWorkspace.setPostResolved(input),
+        [TEAM_WORKSPACE_WS_METHODS.mergePosts]: ({ posts }) => teamWorkspace.mergePosts(posts),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(secretRequests.answer(input)),

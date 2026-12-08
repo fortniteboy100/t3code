@@ -1,4 +1,9 @@
-import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS, type WsRpcGroup } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  TEAM_WORKSPACE_WS_METHODS,
+  WS_METHODS,
+  type WsRpcGroup,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -286,6 +291,15 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
+  [TEAM_WORKSPACE_WS_METHODS.getProfile]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.setProfile]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.listShared]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.listCandidates]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.updateThread]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.listPosts]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.createPost]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.setPostResolved]: "team-workspace",
+  [TEAM_WORKSPACE_WS_METHODS.mergePosts]: "team-workspace",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";
