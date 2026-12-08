@@ -327,6 +327,7 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
+import { ChatUsageIndicator } from "./chat/ChatUsageIndicator";
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -4535,6 +4536,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
+        {embedded || rightPanelMaximized ? null : <ChatUsageIndicator />}
         {embedded ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}

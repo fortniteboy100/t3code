@@ -56,11 +56,11 @@ const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof Ga
   },
 };
 
-export function barColor(driver: ServerProvider["driver"]): string {
+export function barColor(driver: ServerProvider["driver"], fallback = "var(--foreground)"): string {
   const presentation = Object.values(PROVIDER_PRESENTATION).find(
     (entry) => entry.driverKind === driver,
   );
-  return presentation?.color ?? "var(--foreground)";
+  return presentation?.color ?? fallback;
 }
 
 export function PaceIcon({ pace }: { readonly pace: LimitPace }) {

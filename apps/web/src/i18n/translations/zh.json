@@ -21664,5 +21664,8 @@
       "v": "v"
     }
   ],
-  "e4c2c0008f913899": "Reading team chats…"
+  "e4c2c0008f913899": "Reading team chats…",
+  "f8cfe2e4a5a423b8": ["打开", ["name"], "的用量限制"],
+  "d0dc9743595c7b5d": "5 小时",
+  "b3f11f03195b5d6b": "每周"
 }
