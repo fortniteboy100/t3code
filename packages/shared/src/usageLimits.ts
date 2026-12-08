@@ -648,6 +648,7 @@ function withOrderedWindows(
 export function collectLimitPools(
   accounts: readonly LimitAccount[],
   now: number,
+  basis: "availability" | "reported" = "availability",
 ): readonly LimitPool[] {
   const byDriver = new Map<ServerProvider["driver"], LimitAccount[]>();
   for (const account of accounts) {
@@ -664,7 +665,7 @@ export function collectLimitPools(
         (window) => orderWindow && poolKey(driver, window) === poolKey(driver, orderWindow),
       );
       return (
-        (window ? resetMillis(poolMember(account, window, now).window) : null) ??
+        (window ? resetMillis(poolMember(account, window, now, basis).window) : null) ??
         Number.POSITIVE_INFINITY
       );
     };
@@ -674,7 +675,7 @@ export function collectLimitPools(
         accountSortName(left).localeCompare(accountSortName(right)) ||
         left.key.localeCompare(right.key),
     );
-    return { driver, accounts: sorted, windows: poolWindows(sorted, now) };
+    return { driver, accounts: sorted, windows: poolWindows(sorted, now, basis) };
   });
 }
 
@@ -706,9 +707,14 @@ function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWi
   return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
 }
 
-function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
+function poolMember(
+  account: LimitAccount,
+  reported: ServerProviderUsageWindow,
+  now: number,
+  basis: "availability" | "reported",
+) {
   const spentWeekly =
-    reported.kind === "session"
+    basis === "availability" && reported.kind === "session"
       ? account.limits.windows.find(
           (window) =>
             window.usedPercent >= 100 &&
@@ -762,11 +768,15 @@ function compensatedSum(values: readonly number[]): number {
   return sum + correction;
 }
 
-function poolWindows(accounts: readonly LimitAccount[], now: number): readonly LimitPoolWindow[] {
+function poolWindows(
+  accounts: readonly LimitAccount[],
+  now: number,
+  basis: "availability" | "reported",
+): readonly LimitPoolWindow[] {
   const byKey = new Map<string, LimitPoolMember[]>();
   for (const account of accounts) {
     for (const reported of account.limits.windows) {
-      const member = poolMember(account, reported, now);
+      const member = poolMember(account, reported, now, basis);
       const { window } = member;
       const pooled = poolKey(account.driver, window);
       const key = byKey.get(pooled)?.some((member) => member.account === account)

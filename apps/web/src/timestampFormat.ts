@@ -209,6 +209,32 @@ export function formatDateTimeTimestamp(isoDate: string, timestampFormat: Timest
   return formatter.format(wallClockAsUtc(date));
 }
 
+const compactDateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+export function formatCompactDateTimeTimestamp(
+  isoDate: string,
+  timestampFormat: TimestampFormat,
+  now: number,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  const includeYear = date.getFullYear() !== new Date(now).getFullYear();
+  const key = `${timestampFormat}:${includeYear}`;
+  let formatter = compactDateTimeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(timestampLocale, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      ...(includeYear ? { year: "numeric" } : {}),
+      ...getTimestampFormatOptions(timestampFormat, false),
+      timeZone: "UTC",
+    });
+    compactDateTimeFormatters.set(key, formatter);
+  }
+  return formatter.format(wallClockAsUtc(date));
+}
+
 /** A wall-clock `H:MM` or `HH:MM` that names no date or zone, such as a daily schedule's time. */
 export function formatTimeOfDay(timeOfDay: string, timestampFormat: TimestampFormat): string {
   const match = /^(\d{1,2}):(\d{2})$/.exec(timeOfDay);

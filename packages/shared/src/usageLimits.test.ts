@@ -940,6 +940,11 @@ describe("pooled account columns", () => {
         at: Date.parse(at(usableAt)),
         restoresPercent,
       });
+      const [reported] = collectLimitPools([a], now, "reported")[0]!.windows;
+      expect(reported).toMatchObject({
+        usedPercent,
+        members: [{ window: { usedPercent, resetsAt: at(sessionReset) } }],
+      });
     },
   );
 
