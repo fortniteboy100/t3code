@@ -9,6 +9,7 @@ import { ArrowRightLeftIcon } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import type { TeamMachine } from "../../state/teamWorkspace";
 import { formatCompactDateTimeTimestamp, formatElapsedDurationLabel } from "../../timestampFormat";
@@ -296,6 +297,7 @@ export function CommandCentreMap({
   count,
   now,
   onOpen,
+  className,
 }: {
   model: TeamWorkspaceModel;
   machines: readonly TeamMachine[];
@@ -303,6 +305,7 @@ export function CommandCentreMap({
   count: number;
   now: number;
   onOpen: OpenThread;
+  className?: string;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -329,7 +332,10 @@ export function CommandCentreMap({
     <section
       ref={panel}
       aria-label={gt`Agent map`}
-      className="command-task-panel @container min-w-0 border-2 border-arcade-border bg-arcade-screen text-arcade-text"
+      className={cn(
+        "command-task-panel @container flex min-h-0 min-w-0 flex-col border-2 border-arcade-border bg-arcade-screen text-arcade-text",
+        className,
+      )}
     >
       <header className="flex items-center justify-between gap-4 border-b border-arcade-divider bg-arcade-screen px-4 py-3">
         <h2 className="text-sm font-semibold text-arcade-cyan">{gt`Delegated work`}</h2>
@@ -348,20 +354,31 @@ export function CommandCentreMap({
           <span aria-hidden className="text-xs font-semibold">{gt`Live tasks`}</span>
         </div>
       </header>
-      <div className="grid gap-3 p-3 @min-[34rem]:grid-cols-2">
-        {ordered.map((machine, index) => (
-          <MachineGroups
-            key={machine.environmentId}
-            machine={machine}
-            index={index}
-            masters={masters.filter(({ node }) => node.ref.environmentId === machine.environmentId)}
-            unassigned={unassigned.filter((row) => row.ref.environmentId === machine.environmentId)}
-            now={now}
-            onOpen={onOpen}
-          />
-        ))}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div
+          className={cn(
+            "grid min-h-full gap-3 p-3",
+            ordered.length > 1 && "@min-[34rem]:grid-cols-2",
+          )}
+        >
+          {ordered.map((machine, index) => (
+            <MachineGroups
+              key={machine.environmentId}
+              machine={machine}
+              index={index}
+              masters={masters.filter(
+                ({ node }) => node.ref.environmentId === machine.environmentId,
+              )}
+              unassigned={unassigned.filter(
+                (row) => row.ref.environmentId === machine.environmentId,
+              )}
+              now={now}
+              onOpen={onOpen}
+            />
+          ))}
+        </div>
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-arcade-divider px-4 py-2 text-xs">
+      <div className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-arcade-divider px-4 py-2 text-xs">
         {(Object.keys(modelColors) as Array<keyof typeof modelColors>).map((family) => (
           <span key={family} className="inline-flex items-center gap-1.5">
             <span aria-hidden className="size-2" style={{ backgroundColor: modelColors[family] }} />

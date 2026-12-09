@@ -1,48 +1,62 @@
 import type { TeamThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import { formatCompactDateTimeTimestamp, formatShortTimestamp } from "../../timestampFormat";
 import { CommandCentrePager, useCommandCentrePagination } from "./CommandCentrePager";
 import { modelColors } from "./commandCentreMapLogic";
 import { HOUR, type buildTimeline } from "./commandCentreTimelineLogic";
 
+export const COMMAND_CENTRE_TIMELINE_PAGE_SIZE = 12;
+
 export function CommandCentreTimeline({
   lanes,
   now,
   onOpen,
+  className,
 }: {
   lanes: ReturnType<typeof buildTimeline>;
   now: number;
   onOpen: (ref: TeamThreadRef) => void;
+  className?: string;
 }) {
   const gt = useGT();
   const format = usePrimarySettings((settings) => settings.timestampFormat);
-  const page = useCommandCentrePagination(lanes, 12);
+  const page = useCommandCentrePagination(lanes, COMMAND_CENTRE_TIMELINE_PAGE_SIZE);
   return (
     <section
       aria-label={gt`Agent timeline`}
-      className="min-w-0 border-2 border-arcade-border bg-arcade-screen px-3 py-2 text-xs text-arcade-text"
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col border-2 border-arcade-border bg-arcade-screen px-3 py-2 text-xs text-arcade-text",
+        className,
+      )}
     >
       <h2 className="mb-2 font-semibold text-arcade-cyan">{gt`Last 6 hours`}</h2>
-      <div className="grid grid-cols-[minmax(5rem,1fr)_3fr] items-center gap-x-3">
-        <div />
-        <div className="flex justify-between border-e-2 border-arcade-yellow pe-1 text-arcade-grid-text">
-          {[6, 4, 2].map((hours) => (
-            <span key={hours}>
-              {formatShortTimestamp(new Date(now - hours * HOUR).toISOString(), format)}
-            </span>
-          ))}
-          <span className="font-bold text-arcade-yellow">{gt`Now`}</span>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="grid min-h-full auto-rows-[minmax(auto,1fr)] grid-cols-[minmax(5rem,1fr)_3fr] grid-rows-[auto] gap-x-3 @min-[62rem]:grid-cols-[minmax(10rem,16%)_minmax(0,1fr)]">
+          <div className="sticky top-0 z-20 bg-arcade-screen" />
+          <div className="sticky top-0 z-20 grid grid-cols-3 border-e-2 border-arcade-yellow bg-arcade-screen pe-1 text-arcade-grid-text">
+            {[6, 4, 2].map((hours) => (
+              <span key={hours}>
+                {formatShortTimestamp(new Date(now - hours * HOUR).toISOString(), format)}
+              </span>
+            ))}
+            <span className="absolute end-1 font-bold text-arcade-yellow">{gt`Now`}</span>
+          </div>
+          {page.items.map((lane) => {
+            const title = lane.title ?? gt`Delegated task`;
+            return (
+              <TimelineLane key={lane.key} title={title} lane={lane} now={now} onOpen={onOpen} />
+            );
+          })}
+          {lanes.length === 0 ? (
+            <p className="col-span-2 grid min-h-20 place-items-center text-arcade-muted">
+              {gt`No runs in this window.`}
+            </p>
+          ) : null}
         </div>
-        {page.items.map((lane) => {
-          const title = lane.title ?? gt`Delegated task`;
-          return (
-            <TimelineLane key={lane.key} title={title} lane={lane} now={now} onOpen={onOpen} />
-          );
-        })}
       </div>
       <CommandCentrePager pagination={page} />
-      {lanes.length === 0 ? <p className="pt-2">{gt`No runs in this window.`}</p> : null}
     </section>
   );
 }
@@ -72,7 +86,7 @@ function TimelineLane({
       <div
         className="relative border-y border-dotted border-arcade-grid border-e-2 border-e-arcade-yellow"
         style={{
-          height: Math.max(20, lane.tracks * 8 + 4),
+          minHeight: Math.max(24, lane.tracks * 8 + 4),
           backgroundImage:
             "repeating-linear-gradient(90deg, transparent 0 calc(16.666% - 1px), var(--color-arcade-grid) calc(16.666% - 1px) 16.666%)",
         }}
@@ -96,7 +110,7 @@ function TimelineLane({
               style={{
                 left: `${bar.left}%`,
                 width: `${bar.width}%`,
-                top: bar.track * 8 + 3,
+                top: `calc(50% + ${bar.track * 8 - lane.tracks * 4 + 1}px)`,
                 background: modelColors[bar.family],
               }}
             />

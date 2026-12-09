@@ -1,6 +1,7 @@
 import { PROVIDER_DISPLAY_NAMES, type TeamId, type TeamUsageReading } from "@t3tools/contracts";
 import { isUsageReadingStale } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
+import type { CSSProperties } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   ActivityIcon,
@@ -30,7 +31,7 @@ import { Button } from "../ui/button";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import { CommandCentreMap } from "./CommandCentreMap";
 import { CommandCentrePager, useCommandCentrePagination } from "./CommandCentrePager";
-import { CommandCentreTimeline } from "./CommandCentreTimeline";
+import { COMMAND_CENTRE_TIMELINE_PAGE_SIZE, CommandCentreTimeline } from "./CommandCentreTimeline";
 import { buildTimeline } from "./commandCentreTimelineLogic";
 import { useCommandCentreMute } from "./useCommandCentreAttention";
 import { barColor } from "../usage/UsageLimits";
@@ -316,6 +317,10 @@ export function CommandCentrePage() {
   const returnToChat = useNavigateToMainApp();
   const [muted, setMuted] = useCommandCentreMute();
   const lanes = buildTimeline(team.model, rows, now);
+  const timelineHeight = Math.max(
+    132,
+    54 + Math.min(lanes.length, COMMAND_CENTRE_TIMELINE_PAGE_SIZE) * 34,
+  );
   const soundLabel = muted ? gt`Unmute attention sound` : gt`Mute attention sound`;
   const pageTitle = gt`Command centre`;
   const teamId = team.home?.teamId;
@@ -349,23 +354,30 @@ export function CommandCentrePage() {
         </Button>
       </WorkspacePageHeader>
       <div className="@container scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto grid items-start gap-3 px-3 py-3 @min-[62rem]:grid-cols-[minmax(13rem,1fr)_minmax(0,3fr)_minmax(13rem,1fr)] @min-[62rem]:gap-4 @min-[62rem]:px-4">
-          <div className="grid min-w-0 gap-3 @min-[62rem]:col-start-2 @min-[62rem]:row-start-1">
-            <CommandCentreMap
-              model={team.model}
-              machines={team.machines}
-              rows={rows}
-              count={liveTotal}
-              now={now}
-              onOpen={openThread}
-            />
-            <CommandCentreTimeline lanes={lanes} now={now} onOpen={openThread} />
-          </div>
+        <div
+          className="mx-auto grid gap-3 px-3 py-3 @min-[62rem]:h-full @min-[62rem]:min-h-[30rem] @min-[62rem]:grid-cols-[minmax(13rem,1fr)_minmax(0,3fr)_minmax(13rem,1fr)] @min-[62rem]:grid-rows-[minmax(0,1fr)_min(34dvh,var(--command-timeline-height))] @min-[62rem]:gap-4 @min-[62rem]:px-4"
+          style={{ "--command-timeline-height": `${timelineHeight}px` } as CSSProperties}
+        >
+          <CommandCentreMap
+            model={team.model}
+            machines={team.machines}
+            rows={rows}
+            count={liveTotal}
+            now={now}
+            onOpen={openThread}
+            className="@min-[62rem]:col-start-2 @min-[62rem]:row-start-1"
+          />
+          <CommandCentreTimeline
+            lanes={lanes}
+            now={now}
+            onOpen={openThread}
+            className="@min-[62rem]:col-span-full @min-[62rem]:row-start-2"
+          />
           <section
             aria-label={gt`Running now / Recent`}
             className={cn(
               panel,
-              "@min-[62rem]:col-start-1 @min-[62rem]:row-start-1 @min-[62rem]:max-h-[calc(100dvh-5rem)] @min-[62rem]:overflow-y-auto",
+              "@min-[62rem]:col-start-1 @min-[62rem]:row-start-1 @min-[62rem]:min-h-0 @min-[62rem]:overflow-y-auto @min-[62rem]:overscroll-contain",
             )}
           >
             <h2 className={heading}>
@@ -403,8 +415,8 @@ export function CommandCentrePage() {
               </p>
             ) : null}
           </section>
-          <div className="grid min-w-0 gap-4 @min-[62rem]:col-start-3 @min-[62rem]:row-start-1">
-            <section aria-label={gt`Usage`} className={panel}>
+          <div className="flex min-w-0 flex-col gap-4 @min-[62rem]:col-start-3 @min-[62rem]:row-start-1 @min-[62rem]:min-h-0 @min-[62rem]:overflow-y-auto @min-[62rem]:overscroll-contain">
+            <section aria-label={gt`Usage`} className={cn(panel, "flex-1")}>
               <h2 className={heading}>
                 <GaugeIcon aria-hidden className="size-4 text-muted-foreground" />
                 <T>Usage</T>
