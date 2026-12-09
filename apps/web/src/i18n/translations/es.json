@@ -23253,5 +23253,22 @@
   "cd2f0b379a74b9e0": "En curso / Recientes",
   "97ead8fcd0b6e8ba": "Chat del equipo",
   "930abb59f6008555": "Próximamente",
-  "685c1635cbdffcf8": "Vista del espacio de trabajo"
+  "685c1635cbdffcf8": "Vista del espacio de trabajo",
+  "4b4347a583a51a97": "Needs you",
+  "17bc39e2f65ac1d4": ["Online · ", ["space"], " GiB free"],
+  "0c3b83b773b0e0ca": "Agent map",
+  "0e64b9e34585fb39": [["count"], " live tasks"],
+  "6af7ff85ba2a6e4d": "Live tasks",
+  "374dc8ae8677a13c": "Unmute attention sound",
+  "ab9cbc459a61aebd": "Mute attention sound",
+  "f59522cc23b6e622": "Back to chats",
+  "c9c1ba40579ce904": "Agent timeline",
+  "1f88f218752922de": "Last 6 hours",
+  "cf020a14826297a2": "No runs in this window.",
+  "5c87fe6ad06a6154": [["title"], " · ", ["model"], " · ", ["start"], " – ", ["end"]],
+  "7b103bacf374db0f": "Task failed",
+  "8fff6d7d8ce8c7a6": "Task needs you",
+  "9d8661ea115638b2": ["Runs on ", ["machine"]],
+  "9ab3bbbc5727466a": [["completed"], " of ", ["total"], " tasks complete"],
+  "b6c0e36969324542": [["first"], "–", ["end"], " of ", ["total"]]
 }

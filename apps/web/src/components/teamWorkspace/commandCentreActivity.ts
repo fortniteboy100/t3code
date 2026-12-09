@@ -1,6 +1,7 @@
 import {
   findTeamNode,
   teamAncestry,
+  teamThreadKey,
   type TeamNode,
   type TeamWorkspaceModel,
 } from "@t3tools/client-runtime/team-workspace";
@@ -49,6 +50,12 @@ export interface CommandCentreActivityRow {
   readonly ref: TeamThreadRef;
   readonly title: string | null;
   readonly master: string | null;
+  readonly masterKey: string | null;
+  readonly origin: TeamThreadRef;
+  readonly agentKey: string;
+  readonly completedAt: DateTime.Utc | null;
+  readonly runId?: string;
+  readonly delegatedOnly?: boolean;
   readonly parent: string | null;
   readonly person: TeamPerson | null;
   readonly assignee: TeamPerson | null;
@@ -77,10 +84,21 @@ export function buildCommandCentreActivity(
     attribution: TeamNode,
     row: Omit<
       CommandCentreActivityRow,
-      "master" | "parent" | "person" | "machine" | "possiblyStalled" | "elapsedUntil" | "lastSeen"
+      | "master"
+      | "masterKey"
+      | "origin"
+      | "agentKey"
+      | "completedAt"
+      | "parent"
+      | "person"
+      | "machine"
+      | "possiblyStalled"
+      | "elapsedUntil"
+      | "lastSeen"
     >,
     location: { readonly ref: TeamThreadRef; readonly label: string | null },
     completedAt: DateTime.Utc | null,
+    recordedParent?: string,
   ) => {
     const ancestry = teamAncestry(model, attribution.key);
     const master =
@@ -92,12 +110,25 @@ export function buildCommandCentreActivity(
     rows.push({
       ...row,
       master: master?.thread.title ?? null,
+      masterKey: master?.key ?? null,
+      origin: master?.ref ?? ancestry?.unreachableParent?.ref ?? attribution.ref,
+      agentKey:
+        teamThreadKey(row.ref) === attribution.key &&
+        row.kind === "task" &&
+        row.key !== attribution.key
+          ? row.key
+          : teamThreadKey(row.ref),
+      completedAt,
       parent:
-        ancestry?.unreachableParent?.recordedTitle ?? ancestry?.path.at(-2)?.thread.title ?? null,
+        recordedParent ??
+        ancestry?.unreachableParent?.recordedTitle ??
+        ancestry?.path.at(-2)?.thread.title ??
+        null,
       person: master?.thread.team?.owner ?? attribution.thread.team?.owner ?? null,
       machine: machine?.label ?? location.label,
       possiblyStalled:
         live &&
+        !row.delegatedOnly &&
         (row.status === "queued" || row.status === "running") &&
         now - DateTime.toEpochMillis(row.updatedAt) >= COMMAND_CENTRE_STALL_THRESHOLD_MS,
       elapsedUntil: until === null ? now : DateTime.toEpochMillis(until),
@@ -123,13 +154,17 @@ export function buildCommandCentreActivity(
           : undefined;
       const parentStatus = activityStatus(task.status);
       const childStatus =
-        childRun === undefined || childRun.status === "idle"
-          ? parentStatus
-          : child?.thread.awaitingInput
-            ? "waiting"
-            : activityStatus(childRun.status);
+        childRun !== undefined &&
+        (child?.thread.awaitingInput || child?.thread.delegatedWork === "needs-input")
+          ? "waiting"
+          : childRun !== undefined && child?.thread.delegatedWork === "working"
+            ? "running"
+            : childRun === undefined || childRun.status === "idle"
+              ? parentStatus
+              : activityStatus(childRun.status);
       const status =
         parentStatus === "queued" || parentStatus === "running" ? childStatus : parentStatus;
+      const childRunId = childRun?.runId ?? task.childRunId;
       const updatedAt =
         childRun && child && DateTime.isGreaterThan(child.thread.updatedAt, task.updatedAt)
           ? child.thread.updatedAt
@@ -139,6 +174,7 @@ export function buildCommandCentreActivity(
         {
           key: JSON.stringify([parent.key, task.id]),
           kind: "task",
+          ...(childRunId === undefined ? {} : { runId: childRunId }),
           ref: task.child ?? parent.ref,
           title: child?.thread.title ?? task.title,
           assignee: child?.thread.team?.assignee ?? null,
@@ -152,6 +188,7 @@ export function buildCommandCentreActivity(
         },
         { ref: task.child ?? parent.ref, label: task.remoteLabel ?? parent.machineLabel },
         isActive(status) ? null : (task.completedAt ?? childRun?.completedAt ?? updatedAt),
+        parent.thread.title,
       );
     }
   }
@@ -159,12 +196,25 @@ export function buildCommandCentreActivity(
   for (const node of model.byKey.values()) {
     const { thread } = node;
     const run = thread.activityRun;
-    if (run === undefined || thread.providerNative || linkedChildren.has(node.key)) continue;
+    if (thread.providerNative) continue;
     const master = thread.team?.master === true;
+    if (!master && linkedChildren.has(node.key)) continue;
     const delegated = node.parent?.source === "delegation" || node.parent?.source === "subagent";
     if (!master && !delegated) continue;
-    const status = thread.awaitingInput ? "waiting" : activityStatus(run.status);
-    if (run.status === "idle" && !thread.awaitingInput) continue;
+    const ownStatus = thread.awaitingInput
+      ? "waiting"
+      : run && run.status !== "idle"
+        ? activityStatus(run.status)
+        : null;
+    const status =
+      thread.delegatedWork === "needs-input"
+        ? "waiting"
+        : thread.delegatedWork === "working" && ownStatus !== "waiting"
+          ? "running"
+          : ownStatus;
+    if (status === null) continue;
+    const delegatedOnly =
+      thread.delegatedWork !== undefined && (ownStatus === null || !isActive(ownStatus));
     if (master && (thread.archived || (!isActive(status) && status !== "failed"))) continue;
     add(
       node,
@@ -175,12 +225,14 @@ export function buildCommandCentreActivity(
         title: thread.title,
         assignee: thread.team?.assignee ?? null,
         status,
-        model: run.model,
-        startedAt: run.startedAt,
+        ...(run?.runId && !delegatedOnly ? { runId: run.runId } : {}),
+        ...(delegatedOnly ? { delegatedOnly } : {}),
+        model: run?.model ?? { requested: null, executed: null },
+        startedAt: delegatedOnly ? thread.updatedAt : (run?.startedAt ?? thread.updatedAt),
         updatedAt: thread.updatedAt,
       },
       { ref: node.ref, label: node.machineLabel },
-      isActive(status) ? null : (run.completedAt ?? thread.updatedAt),
+      isActive(status) ? null : (run?.completedAt ?? thread.updatedAt),
     );
   }
 
@@ -192,7 +244,7 @@ export function buildCommandCentreActivity(
     (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
   )) {
     const live = row.lastSeen === null && isActive(row.status);
-    if (live) liveTotal++;
+    if (live && !row.delegatedOnly) liveTotal++;
     if (row.status === "failed" || row.status === "waiting" || row.possiblyStalled) {
       attention.push(row);
     } else if (live) {
@@ -201,5 +253,5 @@ export function buildCommandCentreActivity(
       recent.push(row);
     }
   }
-  return { attention, running, recent, liveTotal };
+  return { attention, running, recent, liveTotal, rows };
 }

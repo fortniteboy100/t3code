@@ -43,6 +43,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import TeamWorkspaceSidebar from "./teamWorkspace/TeamWorkspaceSidebar";
+import { CommandCentreAttentionCoordinator } from "./teamWorkspace/CommandCentreAttentionCoordinator";
 import { TeamWorkspaceDialogs } from "./teamWorkspace/TeamWorkspaceDialogs";
 import { useWorkspaceView } from "../state/teamWorkspace";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -519,6 +520,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
+        <CommandCentreAttentionCoordinator />
         {workspaceView === "team" ? <TeamWorkspaceDialogs /> : null}
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}

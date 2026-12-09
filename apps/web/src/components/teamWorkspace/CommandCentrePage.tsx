@@ -4,10 +4,13 @@ import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   ActivityIcon,
+  ArrowLeftIcon,
   ArrowUpRightIcon,
   GaugeIcon,
   MessageCircleIcon,
   MonitorIcon,
+  Volume2Icon,
+  VolumeXIcon,
 } from "lucide-react";
 
 import { isElectron } from "../../env";
@@ -23,6 +26,13 @@ import {
 } from "../../timestampFormat";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { SidebarInset } from "../ui/sidebar";
+import { Button } from "../ui/button";
+import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
+import { CommandCentreMap } from "./CommandCentreMap";
+import { CommandCentrePager, useCommandCentrePagination } from "./CommandCentrePager";
+import { CommandCentreTimeline } from "./CommandCentreTimeline";
+import { buildTimeline } from "./commandCentreTimelineLogic";
+import { useCommandCentreMute } from "./useCommandCentreAttention";
 import { barColor } from "../usage/UsageLimits";
 import {
   buildCommandCentreActivity,
@@ -67,12 +77,13 @@ function ActivityGroup({
   const gt = useGT();
   const m = useMessages();
   const openThread = useOpenTeamThread();
+  const page = useCommandCentrePagination(rows, 6);
   if (rows.length === 0) return null;
   return (
     <section aria-label={title} className="border-t border-border/65 px-4 pt-3 pb-1">
       <h3 className={subheading}>{title}</h3>
       <ul className="mt-1 divide-y divide-border/55">
-        {rows.map((row) => {
+        {page.items.map((row) => {
           const requested = row.model.requested;
           const model =
             row.model.executed ??
@@ -114,7 +125,13 @@ function ActivityGroup({
                           : statusStyle[row.status],
                     )}
                   >
-                    {row.possiblyStalled ? gt`Possibly stalled` : m(statusCopy[row.status])}
+                    {row.kind === "master" && row.status === "waiting"
+                      ? gt`Needs you`
+                      : row.kind === "master" && row.status === "running"
+                        ? gt`Working`
+                        : row.possiblyStalled
+                          ? gt`Possibly stalled`
+                          : m(statusCopy[row.status])}
                   </span>
                 </span>
                 <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
@@ -153,6 +170,7 @@ function ActivityGroup({
           );
         })}
       </ul>
+      <CommandCentrePager pagination={page} />
     </section>
   );
 }
@@ -282,12 +300,23 @@ export function CommandCentrePage() {
   const gt = useGT();
   const team = useTeamWorkspace(true);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const now = Date.parse(`${useNowMinute()}Z`);
-  const { attention, running, recent, liveTotal } = buildCommandCentreActivity(
+  const minute = Date.parse(`${useNowMinute()}Z`);
+  const now = Math.max(
+    minute,
+    ...team.machines.flatMap((machine) =>
+      machine.observedAt ? [DateTime.toEpochMillis(machine.observedAt)] : [],
+    ),
+  );
+  const { attention, running, recent, liveTotal, rows } = buildCommandCentreActivity(
     team.model,
     team.machines,
     now,
   );
+  const openThread = useOpenTeamThread();
+  const returnToChat = useNavigateToMainApp();
+  const [muted, setMuted] = useCommandCentreMute();
+  const lanes = buildTimeline(team.model, rows, now);
+  const soundLabel = muted ? gt`Unmute attention sound` : gt`Mute attention sound`;
   const pageTitle = gt`Command centre`;
   const teamId = team.home?.teamId;
   return (
@@ -296,15 +325,49 @@ export function CommandCentrePage() {
       role="main"
       className="h-dvh min-h-0 min-w-0"
     >
-      <WorkspacePageHeader electron={isElectron} className="border-b">
+      <WorkspacePageHeader
+        electron={isElectron}
+        className="border-b"
+        style={{ paddingInlineStart: "var(--workspace-titlebar-content-left)" }}
+      >
+        <Button variant="ghost" size="sm" onClick={() => void returnToChat()}>
+          <ArrowLeftIcon aria-hidden />
+          <T>Back to chats</T>
+        </Button>
         <h1 className="truncate text-base font-semibold">{pageTitle}</h1>
         {team.home ? (
           <span className="truncate text-xs text-muted-foreground">{team.home.teamName}</span>
         ) : null}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="ms-auto"
+          aria-label={soundLabel}
+          onClick={() => setMuted(!muted)}
+        >
+          {muted ? <VolumeXIcon aria-hidden /> : <Volume2Icon aria-hidden />}
+        </Button>
       </WorkspacePageHeader>
       <div className="@container scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto grid max-w-[92rem] items-start gap-4 px-3 py-4 @min-[52rem]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] @min-[52rem]:px-5">
-          <section aria-label={gt`Running now / Recent`} className={panel}>
+        <div className="mx-auto grid items-start gap-3 px-3 py-3 @min-[62rem]:grid-cols-[minmax(13rem,1fr)_minmax(0,3fr)_minmax(13rem,1fr)] @min-[62rem]:gap-4 @min-[62rem]:px-4">
+          <div className="grid min-w-0 gap-3 @min-[62rem]:col-start-2 @min-[62rem]:row-start-1">
+            <CommandCentreMap
+              model={team.model}
+              machines={team.machines}
+              rows={rows}
+              count={liveTotal}
+              now={now}
+              onOpen={openThread}
+            />
+            <CommandCentreTimeline lanes={lanes} now={now} onOpen={openThread} />
+          </div>
+          <section
+            aria-label={gt`Running now / Recent`}
+            className={cn(
+              panel,
+              "@min-[62rem]:col-start-1 @min-[62rem]:row-start-1 @min-[62rem]:max-h-[calc(100dvh-5rem)] @min-[62rem]:overflow-y-auto",
+            )}
+          >
             <h2 className={heading}>
               <ActivityIcon aria-hidden className="size-4 text-muted-foreground" />
               <T>Running now / Recent</T>
@@ -340,7 +403,7 @@ export function CommandCentrePage() {
               </p>
             ) : null}
           </section>
-          <div className="grid min-w-0 gap-4">
+          <div className="grid min-w-0 gap-4 @min-[62rem]:col-start-3 @min-[62rem]:row-start-1">
             <section aria-label={gt`Usage`} className={panel}>
               <h2 className={heading}>
                 <GaugeIcon aria-hidden className="size-4 text-muted-foreground" />

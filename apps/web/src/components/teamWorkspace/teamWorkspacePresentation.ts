@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import type { useGT } from "gt-react";
 
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { formatFullTimestamp } from "../../timestampFormat";
 import { useSidebarMobile } from "../ui/sidebar";
 
 type Gt = ReturnType<typeof useGT>;
@@ -12,7 +13,8 @@ type Gt = ReturnType<typeof useGT>;
 /** A word for the chat's state, so status never rests on colour alone. */
 export function teamStatusLabel(gt: Gt, thread: TeamSharedThread): string {
   if (thread.archived) return gt`Archived`;
-  if (thread.awaitingInput) return gt`Needs input`;
+  if (thread.awaitingInput || thread.delegatedWork === "needs-input") return gt`Needs you`;
+  if (thread.delegatedWork === "working") return gt`Working`;
   switch (thread.status) {
     case "idle":
       return gt`Idle`;
@@ -39,7 +41,8 @@ export function teamStatusLabel(gt: Gt, thread: TeamSharedThread): string {
 export type TeamStatusTone = "active" | "attention" | "quiet" | "problem";
 
 export function teamStatusTone(thread: TeamSharedThread): TeamStatusTone {
-  if (thread.awaitingInput) return "attention";
+  if (thread.awaitingInput || thread.delegatedWork === "needs-input") return "attention";
+  if (thread.delegatedWork === "working") return "active";
   switch (thread.status) {
     case "preparing":
     case "queued":
@@ -85,13 +88,8 @@ export function teamAccessLabel(gt: Gt, access: TeamThreadAccess, machine: strin
   }
 }
 
-const timestampFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
 export function formatTeamTimestamp(value: DateTime.Utc): string {
-  return timestampFormat.format(DateTime.toDate(value));
+  return formatFullTimestamp(DateTime.formatIso(value), "locale");
 }
 
 /** Opens a chat in the main view, closing the sidebar sheet on a phone. */

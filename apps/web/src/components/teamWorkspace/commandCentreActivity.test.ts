@@ -15,6 +15,7 @@ import {
   buildCommandCentreActivity,
   COMMAND_CENTRE_STALL_THRESHOLD_MS,
 } from "./commandCentreActivity";
+import { groupCommandCentreTasks } from "./commandCentreMapLogic";
 
 const now = Date.parse("2026-12-09T05:00:00Z");
 const at = (minutes: number) => DateTime.makeUnsafe(now - minutes * 60_000);
@@ -106,13 +107,16 @@ describe("Command centre activity", () => {
       delegatedFrom: { environmentId: matthewPc, threadId: masterId, title: master.title },
       team: { ...masterMeta, master: false, assignee: george, owner: george },
     });
-    const rows = buildCommandCentreActivity(
-      team([master, thread(childId)], [child]),
-      [matthewMachine, georgeMachine],
-      now,
+    const model = team([master, thread(childId)], [child]);
+    const rows = buildCommandCentreActivity(model, [matthewMachine, georgeMachine], now);
+    const grouped = groupCommandCentreTasks(model, rows.rows);
+    expect(grouped.unassigned).toEqual([]);
+    expect(grouped.masters[0]?.node.ref.environmentId).toBe(matthewPc);
+    expect(grouped.masters[0]?.tasks.map((task) => task.ref.environmentId)).toEqual([georgePc]);
+    expect(rows.attention).toContainEqual(
+      expect.objectContaining({ kind: "master", status: "waiting" }),
     );
-    expect(rows.attention).toHaveLength(1);
-    expect(rows.attention[0]).toMatchObject({
+    expect(rows.attention.find((row) => row.kind === "task")).toMatchObject({
       ref: { environmentId: georgePc, threadId: childId },
       master: "Code & gameplay",
       person: matthew,
@@ -124,6 +128,38 @@ describe("Command centre activity", () => {
     expect(rows.liveTotal).toBe(1);
     expect(rows.running).toEqual([]);
     expect(rows.recent).toEqual([]);
+  });
+
+  it("shows an idle master as working until nested cross-PC work finishes", () => {
+    const master = thread(masterId, { status: "idle", team: masterMeta });
+    const child = thread(childId, {
+      status: "idle",
+      delegatedFrom: {
+        ...task.child!,
+        environmentId: matthewPc,
+        threadId: masterId,
+        title: master.title,
+      },
+    });
+    const grandchild = thread(ThreadId.make("grandchild"), {
+      status: "queued",
+      delegatedFrom: { environmentId: georgePc, threadId: childId, title: child.title },
+    });
+    const machines = [matthewMachine, georgeMachine];
+    const working = buildCommandCentreActivity(team([master, grandchild], [child]), machines, now);
+    expect(working.running).toContainEqual(
+      expect.objectContaining({
+        kind: "master",
+        ref: { threadId: masterId, environmentId: matthewPc },
+        status: "running",
+      }),
+    );
+    const settled = buildCommandCentreActivity(
+      team([master, { ...grandchild, status: "completed" }], [child]),
+      machines,
+      now,
+    );
+    expect(settled.running.filter((row) => row.kind === "master")).toEqual([]);
   });
 
   it("keeps a later child turn from overwriting the task’s model and status", () => {
@@ -142,7 +178,7 @@ describe("Command centre activity", () => {
       [matthewMachine, georgeMachine],
       now,
     );
-    expect(rows.running).toMatchObject([
+    expect(rows.running.filter((row) => row.kind === "task")).toMatchObject([
       { status: "running", model: { requested: "sonnet", executed: null } },
     ]);
     expect(rows.attention).toEqual([]);
@@ -198,7 +234,11 @@ describe("Command centre activity", () => {
       [matthewMachine, { ...georgeMachine, state: "offline", stale: true, observedAt: at(7) }],
       now,
     );
-    expect(rows.attention.map((row) => [row.status, row.possiblyStalled])).toEqual([
+    expect(
+      rows.attention
+        .filter((row) => row.kind === "task")
+        .map((row) => [row.status, row.possiblyStalled]),
+    ).toEqual([
       ["failed", false],
       ["waiting", false],
       ["running", true],

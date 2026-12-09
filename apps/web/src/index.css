@@ -190,6 +190,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @theme inline {
+  --color-arcade-border: #1b6a45;
+  --color-arcade-cyan: #81dcf1;
+  --color-arcade-amber: #f6be73;
+  --color-arcade-card: #171f27;
+  --color-arcade-screen: #0e131a;
+  --color-arcade-yellow: #ffe738;
+  --color-arcade-grid-text: #8bb19c;
+  --color-arcade-grid: #183a2a;
+  --color-arcade-online: #46ee7c;
+  --color-arcade-offline: #965253;
+  --color-arcade-failed: #ff8388;
+  --color-arcade-muted: #a6abb0;
+  --color-arcade-green: #a2e4b1;
+  --color-arcade-divider: #16412e;
+  --color-arcade-time: #e7db81;
+  --color-arcade-text: #d6e6db;
+
   /* Two steps below Tailwind's text-xs (12px) for dense UI: metadata rows,
      badges, counters, keyboard hints and diagnostics tables. 2xs is 11px,
      3xs is 10px. Provider icon overlays use 4xs (8px) and 5xs (7px) to fit
@@ -2856,4 +2873,83 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+.command-task-panel {
+  background-image: radial-gradient(var(--color-arcade-grid) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+
+.command-task-branches {
+  position: relative;
+}
+
+.command-task-branches::before,
+.command-task-branches > li::before {
+  position: absolute;
+  display: block;
+  width: 1px;
+  height: 12px;
+  background: currentColor;
+  opacity: 0.55;
+  content: "";
+}
+
+.command-task-branches::before {
+  inset-block-start: -12px;
+  inset-inline-start: 50%;
+}
+
+.command-task-branches > li {
+  position: relative;
+  isolation: isolate;
+}
+
+.command-task-branches > li::before {
+  height: 6px;
+  inset-block-start: -6px;
+  inset-inline-start: 50%;
+}
+
+.command-task-branches::after {
+  position: absolute;
+  inset-block-start: -6px;
+  inset-inline: 16%;
+  border-block-start: 1px solid currentColor;
+  opacity: 0.55;
+  content: "";
+}
+
+@keyframes command-task-signal {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes command-task-work {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .command-task-signal[data-motion="running"] {
+    animation: command-task-work 900ms steps(2, end) infinite;
+  }
+
+  .command-task-signal[data-motion="quiet"] {
+    animation: command-task-work 1800ms steps(2, end) infinite;
+  }
+
+  .command-task-signal[data-motion="waiting"] {
+    animation: command-task-signal 1800ms steps(2, end) infinite;
+  }
+
+  .command-task-signal[data-motion="failed"] {
+    animation: command-task-signal 700ms steps(2, end) 3;
+  }
+
+  .command-task-panel[data-paused] .command-task-signal {
+    animation-play-state: paused;
+  }
 }
