@@ -1,18 +1,22 @@
 import * as DateTime from "effect/DateTime";
-import type { CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   ActivityIcon,
   ArrowLeftIcon,
   ArrowUpRightIcon,
   GaugeIcon,
+  LockIcon,
+  LockOpenIcon,
   MessageCircleIcon,
   MonitorIcon,
+  RotateCcwIcon,
   Volume2Icon,
   VolumeXIcon,
 } from "lucide-react";
 
 import { isElectron } from "../../env";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -20,10 +24,24 @@ import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { useTeamWorkspace, type TeamMachine } from "../../state/teamWorkspace";
 import { formatCompactDateTimeTimestamp, formatElapsedDurationLabel } from "../../timestampFormat";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { Button } from "../ui/button";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import { CommandCentreMap } from "./CommandCentreMap";
+import { CommandCentreDivider } from "./CommandCentreDivider";
+import {
+  COMMAND_CENTRE_LAYOUT_KEY,
+  CommandCentreLayout,
+  type CommandCentreBox,
+  type CommandCentreDividerId,
+  defaultCommandCentreLayout,
+  dividerLimits,
+  hasSavedSizes,
+  layoutTemplates,
+  sanitizeLayout,
+  setDividerSize,
+} from "./commandCentreLayout";
 import { CommandCentrePager, useCommandCentrePagination } from "./CommandCentrePager";
 import { COMMAND_CENTRE_TIMELINE_PAGE_SIZE, CommandCentreTimeline } from "./CommandCentreTimeline";
 import { buildTimeline } from "./commandCentreTimelineLogic";
@@ -205,9 +223,104 @@ export function CommandCentrePage() {
     132,
     54 + Math.min(lanes.length, COMMAND_CENTRE_TIMELINE_PAGE_SIZE) * 34,
   );
+  const [stored, setStored] = useLocalStorage(
+    COMMAND_CENTRE_LAYOUT_KEY,
+    defaultCommandCentreLayout,
+    CommandCentreLayout,
+  );
+  const layout = sanitizeLayout(stored);
+  // A layout saved on an earlier visit starts locked, so it cannot be nudged by accident.
+  const [savedAtStart] = useState(() => hasSavedSizes(layout));
+  const locked = stored.locked ?? savedAtStart;
+  const gridRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLElement>(null);
+  const templates = layoutTemplates(layout);
+  const lockLabel = locked ? gt`Unlock layout` : gt`Lock layout`;
+  const resetLabel = gt`Reset layout`;
   const soundLabel = muted ? gt`Unmute attention sound` : gt`Mute attention sound`;
   const pageTitle = gt`Command centre`;
   const teamId = team.home?.teamId;
+  const trackSize = (property: "gridTemplateColumns" | "gridTemplateRows", index: number) => {
+    const grid = gridRef.current;
+    if (!grid) return 0;
+    return Number.parseFloat(getComputedStyle(grid)[property].split(" ")[index] ?? "0") || 0;
+  };
+  const measureBox = (): CommandCentreBox => {
+    const grid = gridRef.current;
+    const right = grid?.querySelector<HTMLElement>("[data-command-panel='right']");
+    return {
+      width: grid?.clientWidth ?? 0,
+      height: grid?.clientHeight ?? 0,
+      rightHeight: right?.clientHeight ?? 0,
+    };
+  };
+  const sizeOf = (id: CommandCentreDividerId) =>
+    id === "left"
+      ? trackSize("gridTemplateColumns", 0)
+      : id === "right"
+        ? trackSize("gridTemplateColumns", 4)
+        : id === "timeline"
+          ? trackSize("gridTemplateRows", 2)
+          : (chatRef.current?.getBoundingClientRect().height ?? 0);
+  // While dragging only the CSS variables change; the layout is saved when the drag ends.
+  const apply = (next: ReturnType<typeof layoutTemplates>) => {
+    gridRef.current?.style.setProperty("--command-columns", next.columns);
+    gridRef.current?.style.setProperty("--command-rows", next.rows);
+    if (chatRef.current) chatRef.current.style.height = next.chatHeight ?? "";
+  };
+  const divider = (
+    id: CommandCentreDividerId,
+    label: string,
+    orientation: "vertical" | "horizontal",
+    grows: boolean,
+    className: string,
+  ) => (
+    <CommandCentreDivider
+      label={label}
+      orientation={orientation}
+      locked={locked}
+      grows={grows}
+      getSize={() => sizeOf(id)}
+      getLimits={() => dividerLimits(id, measureBox())}
+      onPreview={(size) => apply(layoutTemplates({ ...layout, [id]: size }))}
+      onCommit={(size) => setStored((previous) => setDividerSize(previous, id, size, measureBox()))}
+      onCancel={() => apply(templates)}
+      onReset={() => setStored((previous) => ({ ...previous, [id]: null }))}
+      className={className}
+    />
+  );
+  const dividers = (
+    <>
+      {divider(
+        "left",
+        gt`Resize activity panel`,
+        "vertical",
+        true,
+        "@min-[62rem]:col-start-2 @min-[62rem]:row-start-1",
+      )}
+      {divider(
+        "right",
+        gt`Resize usage panel`,
+        "vertical",
+        false,
+        "@min-[62rem]:col-start-4 @min-[62rem]:row-start-1",
+      )}
+      {divider(
+        "timeline",
+        gt`Resize timeline`,
+        "horizontal",
+        false,
+        "@min-[62rem]:col-span-full @min-[62rem]:row-start-2",
+      )}
+    </>
+  );
+  const chatDivider = divider(
+    "chat",
+    gt`Resize team chat`,
+    "horizontal",
+    false,
+    "@min-[62rem]:h-4 @min-[62rem]:shrink-0",
+  );
   return (
     <SidebarInset
       {...workspaceAreaProps("command-centre", 1, pageTitle)}
@@ -227,20 +340,59 @@ export function CommandCentrePage() {
         {team.home ? (
           <span className="truncate text-xs text-muted-foreground">{team.home.teamName}</span>
         ) : null}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="ms-auto"
-          aria-label={soundLabel}
-          onClick={() => setMuted(!muted)}
-        >
-          {muted ? <VolumeXIcon aria-hidden /> : <Volume2Icon aria-hidden />}
-        </Button>
+        <div className="ms-auto flex items-center gap-1">
+          {locked ? null : (
+            <SharedTooltipTrigger
+              side="bottom"
+              label={resetLabel}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={resetLabel}
+                  onClick={() => setStored({ ...defaultCommandCentreLayout, locked: false })}
+                />
+              }
+            >
+              <RotateCcwIcon aria-hidden />
+            </SharedTooltipTrigger>
+          )}
+          <SharedTooltipTrigger
+            side="bottom"
+            label={lockLabel}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={lockLabel}
+                aria-pressed={locked}
+                onClick={() => setStored({ ...stored, locked: !locked })}
+              />
+            }
+          >
+            {locked ? <LockIcon aria-hidden /> : <LockOpenIcon aria-hidden />}
+          </SharedTooltipTrigger>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={soundLabel}
+            onClick={() => setMuted(!muted)}
+          >
+            {muted ? <VolumeXIcon aria-hidden /> : <Volume2Icon aria-hidden />}
+          </Button>
+        </div>
       </WorkspacePageHeader>
       <div className="@container scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div
-          className="mx-auto grid gap-3 px-3 py-3 @min-[62rem]:h-full @min-[62rem]:min-h-[30rem] @min-[62rem]:grid-cols-[minmax(13rem,1fr)_minmax(0,2.6fr)_minmax(17rem,1.3fr)] @min-[62rem]:grid-rows-[minmax(0,1fr)_min(34dvh,var(--command-timeline-height))] @min-[62rem]:gap-4 @min-[62rem]:px-4"
-          style={{ "--command-timeline-height": `${timelineHeight}px` } as CSSProperties}
+          ref={gridRef}
+          className="mx-auto grid gap-3 px-3 py-3 @min-[62rem]:h-full @min-[62rem]:min-h-[30rem] @min-[62rem]:grid-cols-(--command-columns) @min-[62rem]:grid-rows-(--command-rows) @min-[62rem]:gap-0 @min-[62rem]:px-4"
+          style={
+            {
+              "--command-timeline-height": `${timelineHeight}px`,
+              "--command-columns": templates.columns,
+              "--command-rows": templates.rows,
+            } as CSSProperties
+          }
         >
           <CommandCentreMap
             model={team.model}
@@ -249,13 +401,13 @@ export function CommandCentrePage() {
             count={liveTotal}
             now={now}
             onOpen={openThread}
-            className="@min-[62rem]:col-start-2 @min-[62rem]:row-start-1"
+            className="@min-[62rem]:col-start-3 @min-[62rem]:row-start-1"
           />
           <CommandCentreTimeline
             lanes={lanes}
             now={now}
             onOpen={openThread}
-            className="@min-[62rem]:col-span-full @min-[62rem]:row-start-2"
+            className="@min-[62rem]:col-span-full @min-[62rem]:row-start-3"
           />
           <section
             aria-label={gt`Running now / Recent`}
@@ -302,7 +454,11 @@ export function CommandCentrePage() {
               </p>
             ) : null}
           </section>
-          <div className="flex min-w-0 flex-col gap-4 @min-[62rem]:col-start-3 @min-[62rem]:row-start-1 @min-[62rem]:min-h-0 @min-[62rem]:overflow-y-auto @min-[62rem]:overscroll-contain">
+          {dividers}
+          <div
+            data-command-panel="right"
+            className="flex min-w-0 flex-col gap-4 @min-[62rem]:col-start-5 @min-[62rem]:row-start-1 @min-[62rem]:min-h-0 @min-[62rem]:gap-0 @min-[62rem]:overflow-y-auto @min-[62rem]:overscroll-contain"
+          >
             <section aria-label={gt`Usage`} className={cn(panel, "flex-1")}>
               <h2 className={heading}>
                 <GaugeIcon aria-hidden className="size-4 text-muted-foreground" />
@@ -312,7 +468,13 @@ export function CommandCentrePage() {
                 <TeamUsageSummary />
               </div>
             </section>
-            <section aria-label={gt`Team chat`} className={panel}>
+            {chatDivider}
+            <section
+              ref={chatRef}
+              aria-label={gt`Team chat`}
+              className={cn(panel, "@min-[62rem]:shrink-0")}
+              style={{ height: templates.chatHeight }}
+            >
               <h2 className={heading}>
                 <MessageCircleIcon aria-hidden className="size-4 text-muted-foreground" />
                 <T>Team chat</T>
