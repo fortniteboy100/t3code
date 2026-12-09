@@ -113,7 +113,10 @@ export function buildTeamWorkspace(input: {
   readonly listings: ReadonlyArray<TeamListing>;
   readonly me: TeamPerson | null;
 }): TeamWorkspaceModel {
-  type Draft = Omit<TeamNode, "children"> & { children: Draft[] };
+  type Draft = Omit<TeamNode, "children" | "thread"> & {
+    children: Draft[];
+    thread: TeamSharedThread;
+  };
   const drafts = new Map<string, Draft>();
   for (const listing of input.listings) {
     for (const thread of listing.threads) {
@@ -144,6 +147,29 @@ export function buildTeamWorkspace(input: {
       roots.push(draft);
     }
   }
+  for (const node of drafts.values()) {
+    if (node.thread.archived || node.thread.providerNative) continue;
+    const work =
+      node.thread.awaitingInput || node.thread.delegatedWork === "needs-input"
+        ? "needs-input"
+        : node.thread.delegatedWork === "working" ||
+            ["preparing", "queued", "starting", "running", "waiting"].includes(node.thread.status)
+          ? "working"
+          : undefined;
+    if (work === undefined) continue;
+    const seen = new Set([node.key]);
+    let current = node;
+    while (current.parent && current.parent.source !== "association") {
+      const parent = drafts.get(teamThreadKey(current.parent.ref));
+      if (!parent || parent.thread.archived || seen.has(parent.key)) break;
+      seen.add(parent.key);
+      if (parent.thread.delegatedWork !== "needs-input") {
+        parent.thread = { ...parent.thread, delegatedWork: work };
+      }
+      current = parent;
+    }
+  }
+
   const sortTree = (nodes: Draft[]) => {
     nodes.sort(byStableOrder);
     for (const node of nodes) sortTree(node.children);

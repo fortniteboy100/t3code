@@ -31,6 +31,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 const RECENT_ACTIVITY_DAYS = 7;
+const TIMELINE_HOURS = 6;
 
 export class TeamWorkspaceService extends Context.Service<
   TeamWorkspaceService,
@@ -270,6 +271,7 @@ export const layer = Layer.effect(
       archived: shell.archivedAt !== null,
       status: shell.status,
       awaitingInput: shell.pendingRuntimeRequest !== null,
+      ...(shell.delegatedWork === undefined ? {} : { delegatedWork: shell.delegatedWork }),
       lineage: shell.lineage,
       ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
       providerNative: isProviderNativeSubagentThread(shell),
@@ -327,6 +329,7 @@ export const layer = Layer.effect(
       }
       const observedAt = includeActivity ? yield* DateTime.now : undefined;
       const since = observedAt && DateTime.subtract(observedAt, { days: RECENT_ACTIVITY_DAYS });
+      const timelineStart = observedAt && DateTime.subtract(observedAt, { hours: TIMELINE_HOURS });
       const projectId = profile.projectId;
       const meta = yield* readAllMeta().pipe(Effect.mapError(storage("Could not read threads")));
       const entries = yield* projections
@@ -364,8 +367,15 @@ export const layer = Layer.effect(
                 Effect.mapError(storage("Could not read activity")),
               )
             : undefined;
+        const activityHistory =
+          isActivityThread && timelineStart !== undefined
+            ? yield* projections
+                .listRecentActivityRuns(threadId, timelineStart)
+                .pipe(Effect.mapError(storage("Could not read timeline")))
+            : [];
         threads.push({
           ...thread,
+          ...(activityHistory.length === 0 ? {} : { activityHistory }),
           ...(activityRun === undefined ? {} : { activityRun }),
           ...(tasks.length === 0
             ? {}
@@ -373,7 +383,11 @@ export const layer = Layer.effect(
                 tasks: tasks.map((task) => ({
                   id: task.id,
                   title: task.remoteChild?.title ?? task.title,
-                  status: task.status,
+                  status:
+                    task.remoteChild?.needsInput &&
+                    (task.status === "running" || task.status === "pending")
+                      ? "waiting"
+                      : task.status,
                   startedAt: task.startedAt,
                   completedAt: task.completedAt,
                   updatedAt: task.updatedAt,

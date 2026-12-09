@@ -40,6 +40,8 @@ const THREAD_UPDATES: ReadonlyArray<readonly [string, object?]> = [
   ["thread.settled"],
   ["thread.pinned"],
   ["thread.deleted"],
+  ["runtime-request.updated", { kind: "user_input" }],
+  ["subagent.updated", { origin: "app_owned" }],
 ];
 
 describe("shellReplayFromChanges", () => {

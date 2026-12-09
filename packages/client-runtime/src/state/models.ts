@@ -281,7 +281,10 @@ function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
 
 /** Whether a delegated child's thread is at work now, read the way its own row reads. */
 export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boolean {
-  return threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true;
+  return (
+    thread.delegatedWork === "working" ||
+    (threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true)
+  );
 }
 
 // Only work the agent waits on holds it: commands and monitors it left running
@@ -404,7 +407,9 @@ export function presentThreadShell(
     // wait on work only the user can finish; that has no card, and its own end wakes the agent.
     hasPendingUserInput: thread.pendingRuntimeRequest?.kind === "user_input" || waitsOnUserAction,
     pendingUserInputAt,
-    pendingSubagentRequest,
+    pendingSubagentRequest:
+      pendingSubagentRequest ?? (thread.delegatedWork === "needs-input" ? "user_input" : null),
+    ...(thread.delegatedWork === "working" ? { remoteWorking: true } : {}),
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],

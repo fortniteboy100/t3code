@@ -1730,6 +1730,22 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
       events: ReadonlyArray<ShellApplicationEvent>,
     ) {
+      if (
+        events.some(
+          (stored) =>
+            "mayChangeAncestors" in stored && subagentThreadIds.has(stored.event.threadId),
+        )
+      ) {
+        // A descendant change can affect multiple rows. The marker coalesces in the live
+        // buffer, and becomes a snapshot before the client can commit its cursor.
+        return [
+          {
+            kind: "cursor" as const,
+            sequence: Math.max(...events.map((stored) => stored.sequence)),
+            refreshDelegatedAncestors: true as const,
+          },
+        ];
+      }
       const coalesced = coalesceShellApplicationEvents(events);
       const threadIds = coalesced.flatMap((stored) =>
         "aggregateKind" in stored ? [] : [stored.event.threadId],
@@ -1771,7 +1787,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       stream.pipe(
         Stream.groupedWithin(SHELL_EVENT_BATCH_SIZE, Duration.millis(50)),
         Stream.mapEffect((events) => projectShellItems(Array.from(events))),
-        Stream.flatMap(Stream.fromIterable),
+        Stream.flatMap((items) => Stream.fromIterable<(typeof items)[number]>(items)),
       );
 
     const liveFrom = (afterSequence: number) =>
@@ -1955,10 +1971,32 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       ),
     );
 
+    const shellItems: Stream.Stream<
+      Stream.Success<typeof stream>,
+      Stream.Error<typeof stream>,
+      Stream.Services<typeof stream>
+    > = stream;
+    let delegatedSnapshotSequence = -1;
+    const refreshed = shellItems.pipe(
+      Stream.filter((item) => !("sequence" in item) || item.sequence > delegatedSnapshotSequence),
+      Stream.mapEffect((item) => {
+        if (!("refreshDelegatedAncestors" in item)) return Effect.succeed(item);
+        return loadSnapshot().pipe(
+          Effect.provideService(
+            ProjectEnrichmentService.ProjectEnrichmentService,
+            projectEnrichment,
+          ),
+          Effect.map(({ snapshot }): OrchestrationV2ShellStreamItem => {
+            delegatedSnapshotSequence = snapshot.snapshotSequence;
+            return { kind: "snapshot", snapshot };
+          }),
+        );
+      }),
+    );
     // Trimmed snapshots leave out chains that a child waking later needs again.
     const guarded =
       input.omitIdleSubagents === true || input.omitOlderSettled === true
-        ? stream.pipe(
+        ? refreshed.pipe(
             guardShellChains(
               loadSnapshot().pipe(
                 Effect.map((loaded) => loaded.snapshot),
@@ -1969,7 +2007,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               ),
             ),
           )
-        : stream;
+        : refreshed;
     const deduped = (
       input.acceptShellDeltas === true ? guarded : skipUnchangedThreadShells(guarded)
     ).pipe(dedupeShellEnrichment);

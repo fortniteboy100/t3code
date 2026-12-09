@@ -7655,6 +7655,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.equal(task.origin, "app_owned");
       assert.equal(task.status, "running");
       assert.isNotNull(task.childThreadId);
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.delegatedWork, "working");
 
       // Archive must preserve the idle parent's path for receiving this child's result.
       const error = yield* orchestrator
@@ -7693,6 +7694,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           },
         ],
       });
+      const settledParent = yield* orchestrator.getThreadShell(threadId);
+      assert.equal(settledParent?.status, "completed");
+      assert.isUndefined(settledParent?.delegatedWork);
       yield* orchestrator.dispatch({
         type: "thread.archive",
         commandId: CommandId.make("archive-delegated-allowed"),

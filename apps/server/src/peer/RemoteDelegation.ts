@@ -916,6 +916,16 @@ const make = Effect.gen(function* () {
     // The next look reads the result and stops it there.
     if ("endedHere" in waited) return false;
     if (waited.timedOut) {
+      if (waited.needsInput !== undefined && waited.needsInput !== (remote.needsInput === true)) {
+        const attempt = yield* random.uuidV4();
+        yield* threads.dispatch({
+          type: "delegated_task.remote.attention",
+          commandId: CommandId.make(`command:remote-task-attention:${taskId}:${attempt}`),
+          parentThreadId,
+          taskId,
+          needsInput: waited.needsInput,
+        });
+      }
       if (pending && waited.status !== "queued") {
         yield* threads
           .dispatch({

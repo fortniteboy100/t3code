@@ -61,6 +61,7 @@ import type {
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
+  TeamActivityRun,
 } from "@t3tools/contracts";
 import {
   IDLE_COMPACTION_TEXT,
@@ -688,6 +689,10 @@ export interface ProjectionStoreV2Shape {
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  readonly listRecentActivityRuns: (
+    threadId: ThreadId,
+    since: DateTime.Utc,
+  ) => Effect.Effect<ReadonlyArray<TeamActivityRun>, ProjectionStoreV2Error>;
   readonly listRecentAppOwnedTasks: (
     threadId: ThreadId,
     since: DateTime.Utc,
@@ -1458,6 +1463,7 @@ type ShellThreadRow = {
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly activity_run_status: string | null;
+  readonly delegated_work: number | null;
   readonly activity_run_started_at: string | null;
   readonly last_error: string | null;
   readonly terminal_failure_payload_json: string | null;
@@ -2356,6 +2362,7 @@ type ShellThreadState = {
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
   readonly activityRunStatus: ShellActivityRunStatus | null;
+  readonly delegatedWork?: OrchestrationV2ThreadShell["delegatedWork"];
   readonly activityRunStartedAt: DateTime.Utc | null;
   readonly lastError: string | null;
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
@@ -2539,6 +2546,9 @@ function shellFromState(input: {
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     activityRunStatus: input.state.activityRunStatus,
+    ...(input.state.delegatedWork === undefined
+      ? {}
+      : { delegatedWork: input.state.delegatedWork }),
     activityRunStartedAt: input.state.activityRunStartedAt,
     status: input.state.latestRunStatus,
     lastError: input.state.lastError,
@@ -10473,6 +10483,44 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
 
+    const listRecentActivityRuns: ProjectionStoreV2Shape["listRecentActivityRuns"] = Effect.fn(
+      "ProjectionStore.listRecentActivityRuns",
+    )(
+      function* (threadId, since) {
+        const rows = yield* sql<PayloadRow & { executed_model: string | null }>`
+        SELECT r.payload_json, (
+          SELECT json_extract(turn.payload_json, '$.model')
+          FROM orchestration_v2_projection_provider_turns turn
+          WHERE turn.thread_id = r.thread_id
+            AND turn.node_id = json_extract(r.payload_json, '$.rootNodeId')
+            AND json_extract(turn.payload_json, '$.model') IS NOT NULL
+          ORDER BY turn.ordinal DESC
+          LIMIT 1
+        ) AS executed_model
+        FROM orchestration_v2_projection_runs r
+        WHERE r.thread_id = ${threadId} AND r.status <> 'rolled_back'
+          AND (r.completed_at IS NULL OR r.completed_at >= ${DateTime.formatIso(since)})
+          AND NOT ${isSilentShellRun("r")}
+        ORDER BY r.ordinal DESC
+      `;
+        return yield* Effect.forEach(rows, (row) =>
+          decodeRunPayload(row.payload_json).pipe(
+            Effect.map((run): TeamActivityRun => ({
+              runId: run.id,
+              ...(run.delegatedTaskId === undefined
+                ? {}
+                : { delegatedTaskId: run.delegatedTaskId }),
+              status: run.status,
+              model: { requested: run.modelSelection.model, executed: row.executed_model },
+              startedAt: orchestrationV2RunWorkStartedAt(run),
+              completedAt: run.completedAt,
+            })),
+          ),
+        );
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
+
     const selectShellThreadRows = (
       threadId?: ThreadId,
       {
@@ -10516,6 +10564,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
+              CASE WHEN t.archived_at IS NULL THEN (
+                WITH RECURSIVE descendants(id) AS (
+                  SELECT t.thread_id
+                  UNION
+                  SELECT task.child_thread_id FROM descendants parent
+                  CROSS JOIN orchestration_v2_projection_subagents task ON task.thread_id = parent.id
+                  JOIN orchestration_v2_projection_threads child ON child.thread_id = task.child_thread_id
+                    AND child.deleted_at IS NULL AND child.archived_at IS NULL
+                  WHERE task.origin = 'app_owned'
+                )
+                SELECT MAX(CASE
+                  WHEN task.status = 'waiting' OR json_extract(task.payload_json, '$.remoteChild.needsInput') = 1 OR EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+                    WHERE request.thread_id = task.child_thread_id AND request.status = 'pending'
+                      AND json_extract(request.payload_json, '$.kind') <> 'auth_refresh'
+                  ) THEN 2 ELSE 1 END)
+                FROM descendants parent
+                CROSS JOIN orchestration_v2_projection_subagents task ON task.thread_id = parent.id
+                JOIN orchestration_v2_projection_runs owner ON owner.run_id = task.run_id
+                WHERE task.origin = 'app_owned' AND task.status IN ('pending', 'running', 'waiting')
+                  AND owner.status <> 'rolled_back'
+              ) END AS delegated_work,
               (
                 SELECT r.status
                 -- Read active runs by status. Walking the ordinal index to skip this sort
@@ -11443,6 +11513,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.activity_run_status === "waiting"
               ? row.activity_run_status
               : null,
+          ...(row.delegated_work === 2
+            ? { delegatedWork: "needs-input" as const }
+            : row.delegated_work === 1
+              ? { delegatedWork: "working" as const }
+              : {}),
           ...threadErrorSummary(
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
@@ -12269,6 +12344,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       listRecentAppOwnedTasks: readOnReader(listRecentAppOwnedTasks),
+      listRecentActivityRuns: readOnReader(listRecentActivityRuns),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),

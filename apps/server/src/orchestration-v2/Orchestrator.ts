@@ -773,6 +773,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.remote.request":
     case "delegated_task.remote.complete":
     case "delegated_task.remote.start":
+    case "delegated_task.remote.attention":
     case "delegated_task.remote.stop":
     case "delegated_task.wake-policy":
     case "delegated_task.completion-delivery.acknowledge":
@@ -11659,6 +11660,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
+  const dispatchRemoteDelegatedTaskAttention = Effect.fn(
+    "orchestrationV2.dispatch.remoteDelegatedTaskAttention",
+  )(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "delegated_task.remote.attention" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+        ),
+      );
+    const task = subagents[0];
+    if (task?.remoteChild === undefined || task.origin !== "app_owned" || task.result !== null)
+      return;
+    const { needsInput, ...remoteChild } = task.remoteChild;
+    if ((needsInput === true) === command.needsInput) return;
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "subagent.updated",
+      threadId: command.parentThreadId,
+      ...(task.runId === null ? {} : { runId: task.runId }),
+      nodeId: task.id,
+      driver: task.driver,
+      occurredAt: now,
+      payload: {
+        ...task,
+        remoteChild: command.needsInput ? { ...remoteChild, needsInput: true } : remoteChild,
+        updatedAt: now,
+      },
+    });
+  });
+
   /** Runs a pending remote task: the queued run there that carries it started. */
   const dispatchRemoteDelegatedTaskStart = Effect.fn(
     "orchestrationV2.dispatch.remoteDelegatedTaskStart",
@@ -17803,6 +17844,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "delegated_task.remote.start":
         yield* dispatchRemoteDelegatedTaskStart(command, events);
+        break;
+      case "delegated_task.remote.attention":
+        yield* dispatchRemoteDelegatedTaskAttention(command, events);
         break;
       case "delegated_task.remote.stop":
         yield* dispatchRemoteDelegatedTaskStop(command, events);

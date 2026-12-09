@@ -83,6 +83,7 @@ const projectionLayer = (fixtures: ReadonlyArray<Fixture>) => {
     getThreadShell: (threadId) => Effect.succeed(byId.get(threadId) ?? null),
     findThread: (threadId) => Effect.succeed(byId.get(threadId) ?? null),
     listRecentAppOwnedTasks: () => Effect.succeed([]),
+    listRecentActivityRuns: () => Effect.succeed([]),
   });
 };
 

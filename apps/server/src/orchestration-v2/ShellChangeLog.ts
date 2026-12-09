@@ -1,6 +1,7 @@
 import type { ApplicationStoredEvent, ThreadId } from "@t3tools/contracts";
 
 import {
+  eventMayChangeDelegatedAncestors,
   isSubagentTranscriptEvent,
   toShellApplicationEvent,
   type ShellApplicationEvent,
@@ -22,6 +23,7 @@ interface ThreadChange {
   readonly acknowledgedSequence: number;
   /** Its `thread.created` as a subagent; 0 when not seen. */
   readonly subagentCreatedSequence: number;
+  readonly ancestorChangeSequence: number;
 }
 
 type ShellChange = ProjectChange | ThreadChange;
@@ -59,6 +61,9 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
         "acknowledgesCommand" in toShellApplicationEvent(stored)
           ? sequence
           : (previous?.acknowledgedSequence ?? 0),
+      ancestorChangeSequence: eventMayChangeDelegatedAncestors(event)
+        ? sequence
+        : (previous?.ancestorChangeSequence ?? 0),
       subagentCreatedSequence:
         event.type === "thread.created" && event.payload.lineage.relationshipToParent === "subagent"
           ? sequence
@@ -144,6 +149,7 @@ export function shellReplayFromChanges(
           sequence,
           event: { threadId: change.threadId },
           ...(change.acknowledgedSequence > afterSequence && { acknowledgesCommand: true }),
+          ...(change.ancestorChangeSequence > afterSequence && { mayChangeAncestors: true }),
         },
       ];
     })

@@ -4037,6 +4037,12 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError(threadManagementFailure));
       const status = result.run === null ? "idle" : runOutcome(result.run);
+      const shell =
+        result.timedOut && input.untilDelegatedWorkSettled === true
+          ? yield* threadManagement
+              .getThreadShell(input.threadId)
+              .pipe(Effect.mapError(threadManagementFailure))
+          : null;
       // A task's first run carries no task id; the child's untagged runs continue that task
       // until it has a result.
       const taskId =
@@ -4072,6 +4078,16 @@ const make = Effect.gen(function* () {
         runId: result.run?.id ?? null,
         status,
         timedOut: result.timedOut,
+        ...(shell === null
+          ? {}
+          : {
+              needsInput:
+                shell.delegatedWork === "needs-input" ||
+                (shell.pendingRuntimeRequest !== null &&
+                  shell.pendingRuntimeRequest.kind !== "auth_refresh") ||
+                (shell.pendingBackgroundTasks?.some((task) => task.needsUserAction === true) ??
+                  false),
+            }),
         ...(wakesCaller ? { next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : {}),
         ...(result.resultRun === undefined
           ? {}

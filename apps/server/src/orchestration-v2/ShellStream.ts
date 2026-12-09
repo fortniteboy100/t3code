@@ -161,8 +161,8 @@ export function resumeIdentityRoots(input: {
 }
 
 /** Snapshots, synchronization, and enrichment markers must bypass full-state coalescing. */
-export const bufferShellLiveStream = <E, R>(
-  source: Stream.Stream<ShellDelta, E, R>,
+export const bufferShellLiveStream = <A extends ShellDelta, E, R>(
+  source: Stream.Stream<A, E, R>,
   limits?: { readonly maxItems?: number; readonly maxSerializedBytes?: number },
 ) =>
   bufferLatestLiveStream(
@@ -565,6 +565,7 @@ export type ShellApplicationEvent =
       readonly sequence: number;
       readonly event: Pick<OrchestrationV2StoredEvent["event"], "threadId">;
       readonly acknowledgesCommand?: true;
+      readonly mayChangeAncestors?: true;
     };
 
 /** Optimistic client updates wait for these receipts, even when the command changed nothing. */
@@ -622,6 +623,23 @@ export function shouldPublishShellApplicationEvent(
 }
 
 /** Shell updates refetch an aggregate; drop transcript bodies before retaining an event. */
+export function eventMayChangeDelegatedAncestors(event: OrchestrationV2StoredEvent["event"]) {
+  switch (event.type) {
+    case "run.updated":
+      return event.payload.status === "rolled_back";
+    case "subagent.updated":
+      return event.payload.origin === "app_owned";
+    case "runtime-request.updated":
+      return event.payload.kind !== "auth_refresh";
+    case "thread.archived":
+    case "thread.unarchived":
+    case "thread.deleted":
+      return true;
+    default:
+      return false;
+  }
+}
+
 export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellApplicationEvent {
   return "aggregateKind" in stored
     ? {
@@ -634,6 +652,7 @@ export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellAp
         sequence: stored.sequence,
         event: { threadId: stored.event.threadId },
         ...(ACKNOWLEDGED_THREAD_EVENTS.has(stored.event.type) && { acknowledgesCommand: true }),
+        ...(eventMayChangeDelegatedAncestors(stored.event) && { mayChangeAncestors: true }),
       };
 }
 
@@ -647,12 +666,11 @@ export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
         ? `project:${stored.aggregateId}`
         : `thread:${stored.event.threadId}`;
     const previous = latestByAggregate.get(key);
-    latestByAggregate.set(
-      key,
-      previous && "acknowledgesCommand" in previous
-        ? { ...stored, acknowledgesCommand: true }
-        : stored,
-    );
+    latestByAggregate.set(key, {
+      ...stored,
+      ...(previous && "acknowledgesCommand" in previous && { acknowledgesCommand: true }),
+      ...(previous && "mayChangeAncestors" in previous && { mayChangeAncestors: true }),
+    });
   }
   return Array.from(latestByAggregate.values()).sort(
     (left, right) => left.sequence - right.sequence,

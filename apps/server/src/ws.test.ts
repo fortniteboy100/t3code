@@ -1049,17 +1049,18 @@ it.effect(
 );
 
 // Shell updates batch through `Stream.groupedWithin`, whose window needs real time to close.
-it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
+it.live.each(["events", "changes", "live", "live-compact-deltas", "delegated-attention"] as const)(
   "a nested child that wakes after filtered events reaches its root on the client (%s)",
   (mode) =>
     Effect.gen(function* () {
       const compactDeltas = mode === "live-compact-deltas";
-      const isLiveWake = mode === "live" || compactDeltas;
+      const delegatedAttention = mode === "delegated-attention";
+      const isLiveWake = mode === "live" || compactDeltas || delegatedAttention;
       const store = yield* OrchestrationEventStore.OrchestrationEventStore;
       const sql = yield* SqlClient.SqlClient;
       const now = "2026-12-05T00:00:00.000Z";
       const versions = new Map<string, number>();
-      const insert = (threadId: ThreadId, transcript = false) => {
+      const insert = (threadId: ThreadId, transcript = false, attention = false) => {
         const version = versions.get(threadId) ?? 0;
         versions.set(threadId, version + 1);
         return sql<{ sequence: number }>`
@@ -1068,7 +1069,7 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
             occurred_at, actor_kind, payload_json, metadata_json, application_event_version
           ) VALUES (
             ${`wake:${threadId}:${version}`}, 'thread', ${threadId}, ${version},
-            ${transcript ? "message.updated" : "provider-session.detached"}, ${now}, 'server',
+            ${transcript ? "message.updated" : attention ? "runtime-request.updated" : "provider-session.detached"}, ${now}, 'server',
             ${JSON.stringify(
               transcript
                 ? {
@@ -1085,7 +1086,19 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
                     createdAt: now,
                     updatedAt: now,
                   }
-                : { providerSessionId: "session:wake", detachedAt: now },
+                : attention
+                  ? {
+                      id: "request:wake",
+                      nodeId: "node:wake",
+                      providerTurnId: null,
+                      nativeRequestRef: null,
+                      kind: "user_input",
+                      status: "pending",
+                      responseCapability: { type: "message" },
+                      createdAt: now,
+                      resolvedAt: null,
+                    }
+                  : { providerSessionId: "session:wake", detachedAt: now },
             )}, '{}', 2
           ) RETURNING sequence
         `.pipe(Effect.map(([row]) => row!.sequence));
@@ -1122,13 +1135,16 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
           pendingBackgroundTasks: [],
         }) as unknown as OrchestrationV2ThreadShell;
       const root = shell("thread:root", null);
+      let currentRoot = root;
       const middle = shell("thread:middle", "thread:root");
       let child = shell("thread:child", "thread:middle");
-      const rows = () => [root, middle, child];
+      const rows = () => [currentRoot, middle, child];
       const work = (title: string) =>
         Effect.suspend(() => {
           child = shell("thread:child", "thread:middle", title);
-          return insert(child.id);
+          const asksUser = delegatedAttention && title === "Working";
+          if (asksUser) currentRoot = { ...root, delegatedWork: "needs-input" };
+          return insert(child.id, false, asksUser);
         });
 
       // The client holds a trimmed snapshot: the dormant middle and child are left out.
@@ -1143,8 +1159,8 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
       const items = yield* subscribeOrchestrationV2Shell({
         afterSequence: cursor,
         requestCompletionMarker: true,
-        omitIdleSubagents: true,
-        omitOlderSettled: true,
+        omitIdleSubagents: !delegatedAttention,
+        omitOlderSettled: !delegatedAttention,
         ...(compactDeltas ? { compactShell: true, compactIds: true, acceptShellDeltas: true } : {}),
       }).pipe(
         Effect.flatMap((stream) =>
@@ -1247,6 +1263,7 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
       }
       assert.equal(listed?.id, root.id);
       assert.equal(byId.get(child.id)?.title, "Still working");
+      if (delegatedAttention) assert.equal(byId.get(root.id)?.delegatedWork, "needs-input");
       // One snapshot carries the chain; the child's next update goes out alone.
       const kinds = items.map((item) =>
         item.kind === "thread.updated"

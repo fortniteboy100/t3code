@@ -22,6 +22,7 @@ import {
   OrchestrationV2AppThreadLineage,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2ShellThreadStatus,
+  OrchestrationV2ThreadShell,
   OrchestrationV2Subagent,
 } from "./orchestrationV2.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
@@ -153,6 +154,8 @@ export const TeamSharedThread = Schema.Struct({
   visibility: TeamThreadVisibility,
   team: Schema.NullOr(TeamThreadMeta),
   activityRun: Schema.optional(TeamActivityRun),
+  activityHistory: Schema.optional(Schema.Array(TeamActivityRun)),
+  delegatedWork: OrchestrationV2ThreadShell.fields.delegatedWork,
   tasks: Schema.optional(Schema.Array(TeamDelegatedTask)),
 });
 export type TeamSharedThread = typeof TeamSharedThread.Type;

@@ -260,8 +260,28 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const taskId =
         taskEvent?.event.type === "subagent.updated" ? taskEvent.event.payload.id : undefined;
       assert.isDefined(taskId);
+      assert.equal((yield* orchestrator.getThreadShell(parent.threadId))?.delegatedWork, "working");
+      for (const needsInput of [true, false]) {
+        yield* orchestrator.dispatch({
+          type: "delegated_task.remote.attention",
+          commandId: CommandId.make(`command:remote-task-attention:${needsInput}`),
+          parentThreadId: parent.threadId,
+          taskId: taskId!,
+          needsInput,
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadShell(parent.threadId))?.delegatedWork,
+          needsInput ? "needs-input" : "working",
+        );
+      }
       // Until it completes, it is open, and a restarted follower picks it up.
       const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const timeline = yield* projections.listRecentActivityRuns(
+        parent.threadId,
+        DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+      );
+      assert.equal(timeline[0]?.runId, parent.runId);
+      assert.equal(timeline[0]?.model.requested, modelSelection.model);
       const openFor = projections.getOpenRemoteDelegatedTasks.pipe(
         Effect.map((open) => open.filter((task) => task.parentThreadId === parent.threadId)),
       );
@@ -286,6 +306,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const projection = yield* orchestrator.getThreadProjection(parent.threadId);
       const task = projection.subagents.find((candidate) => candidate.id === taskId);
       assert.equal(task?.status, "completed");
+      assert.isUndefined((yield* orchestrator.getThreadShell(parent.threadId))?.delegatedWork);
       assert.equal(task?.result, "All 412 tests pass on the box.");
       // The live parent run claimed it, so task_status acknowledges it as for a local child.
       assert.equal(task?.completionDelivery?.state, "claimed");

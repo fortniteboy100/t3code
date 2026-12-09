@@ -393,12 +393,11 @@ export function createEnvironmentThreadShellAtoms(input: {
     let value = byEnvironment.get(key);
     if (value === undefined) {
       const shell = presentThreadShell(environmentId, thread, request);
-      // Its own run, background wait or failure outranks work it delegated elsewhere.
-      const ownState =
-        threadRuntimeIsActive(shell.runtime) ||
-        shell.runtime?.status === "idle" ||
-        shell.runtime?.status === "failed";
-      value = { ...shell, connectionPhase, remoteWorking: remote && !ownState };
+      value = {
+        ...shell,
+        connectionPhase,
+        remoteWorking: shell.remoteWorking === true || remote,
+      };
       byEnvironment.set(key, value);
     }
     return value;
@@ -420,21 +419,36 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-threads:${environmentId}`)),
   );
 
-  // Parents with a task at work on another connected environment.
+  // Linked shell deltas can arrive before the task's owning server observes the change.
   let previousRemoteWork: ReadonlySet<string> = new Set();
   const remoteWorkAtom = Atom.make((get) => {
     const next = new Set<string>();
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+    const connected = new Set(
+      [...enabledEnvironmentIds(get(input.catalogValueAtom))].filter(
+        (id) => get(input.connectionPhaseAtom(id)) === "connected",
+      ),
+    );
+    const parentOf = (environmentId: EnvironmentId, thread: OrchestrationV2ThreadShell) =>
+      thread.delegatedFrom ??
+      (thread.lineage.relationshipToParent === "subagent" && thread.lineage.parentThreadId !== null
+        ? { environmentId, threadId: thread.lineage.parentThreadId }
+        : null);
+    for (const environmentId of connected) {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        const parent = thread.delegatedFrom;
-        if (
-          parent &&
-          parent.environmentId !== environmentId &&
-          thread.archivedAt === null &&
-          delegatedChildIsWorking(thread)
-        ) {
-          next.add(threadKey(parent));
+        if (thread.archivedAt !== null || isProviderNativeSubagentThread(thread)) continue;
+        let parent = parentOf(environmentId, thread);
+        if (parent === null || !delegatedChildIsWorking(thread)) continue;
+        const visited = new Set([threadKey({ environmentId, threadId: thread.id })]);
+        while (parent !== null) {
+          const key = threadKey(parent);
+          if (visited.has(key) || next.has(key)) break;
+          visited.add(key);
+          next.add(key);
+          const shell: OrchestrationV2ThreadShell | undefined = connected.has(parent.environmentId)
+            ? get(environmentThreadIndexAtom(parent.environmentId)).get(parent.threadId)
+            : undefined;
+          parent =
+            shell && shell.archivedAt === null ? parentOf(parent.environmentId, shell) : null;
         }
       }
     }
