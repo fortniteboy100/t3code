@@ -61,3 +61,42 @@ export function failureClearVisitTime(failedAt: string | null | undefined, nowMs
     DateTime.makeUnsafe(Number.isNaN(failedAtMs) ? nowMs : Math.max(nowMs, failedAtMs + 1)),
   );
 }
+
+/** What a delegated-work or lineage row can know about the chat behind it. */
+export interface RelationshipFailureSource extends RunFailureReason {
+  /** The chat's latest run status; only a failed run is reread. */
+  readonly status?: string | null | undefined;
+  /** When the latest run ended, or the closest time the chat records for it. */
+  readonly failedAt?: DateTime.Utc | string | null | undefined;
+  /** The last time the chat was opened or its failure cleared. */
+  readonly lastVisitedAt?: DateTime.Utc | string | null | undefined;
+}
+
+const isoOrNull = (value: DateTime.Utc | string | null | undefined): string | null =>
+  value === null || value === undefined
+    ? null
+    : typeof value === "string"
+      ? value
+      : DateTime.formatIso(value);
+
+/**
+ * Rereads a `failed` row status against its chat: a limit is `paused`, a stop is `interrupted`,
+ * a failure already opened or cleared is `cleared`. Any other row is returned unchanged.
+ */
+export function settleRelationshipStatus(
+  status: string | null,
+  source: RelationshipFailureSource | null | undefined,
+): string | null {
+  if ((status !== "failed" && status !== "error") || source == null || source.status !== "failed") {
+    return status;
+  }
+  const kind = classifyRunFailure(source);
+  if (kind === "paused") return "paused";
+  if (kind === "stopped") return "interrupted";
+  return isFailureAcknowledged({
+    failedAt: isoOrNull(source.failedAt),
+    lastVisitedAt: isoOrNull(source.lastVisitedAt),
+  })
+    ? "cleared"
+    : status;
+}

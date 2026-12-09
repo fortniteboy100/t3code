@@ -237,3 +237,68 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
   );
   expect(panel().surfaces).toHaveLength(1);
 });
+
+it("shows a delegated child a usage limit paused as paused, a stop as stopped and a real error as failed", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const environmentId = EnvironmentId.make("local");
+  const failedAt = projection.thread.updatedAt;
+  const children = {
+    limited: { title: "Limited child", lastErrorClass: "usage_limit" },
+    stopped: { title: "Stopped child", latestRunStopRequested: true },
+    broken: { title: "Broken child", lastErrorClass: "provider_error" },
+  } as const;
+  state.projection = {
+    ...projection,
+    subagents: Object.entries(children).map(([key, child]) => ({
+      id: NodeId.make(`agent-${key}`),
+      threadId: projection.thread.id,
+      runId: null,
+      parentNodeId: NodeId.make("parent"),
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: "codex",
+      providerInstanceId: projection.thread.providerInstanceId,
+      providerThreadId: null,
+      childThreadId: ThreadId.make(`child-${key}`),
+      nativeTaskRef: null,
+      prompt: "Inspect the change",
+      title: child.title,
+      model: null,
+      status: "failed",
+      result: null,
+      startedAt: null,
+      completedAt: failedAt,
+      updatedAt: failedAt,
+    })),
+  };
+  state.relatedShells = Object.entries(children).map(([key, child]) => ({
+    ...projection.thread,
+    ...child,
+    id: ThreadId.make(`child-${key}`),
+    status: "failed",
+    latestRunCompletedAt: failedAt,
+    lastVisitedAt: null,
+    lineage: {
+      parentThreadId: projection.thread.id,
+      relationshipToParent: "subagent",
+      sideChat: false,
+    },
+  }));
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+  const previous = screen.getByRole("button", { name: /Previous agents/ });
+  if (await previous.query()) await previous.click();
+  const rowText = (name: RegExp) => screen.getByRole("button", { name }).element().textContent;
+  await vi.waitFor(() => expect(rowText(/Limited child/)).toMatch(/Paused: usage limit$/));
+  expect(rowText(/Stopped child/)).toMatch(/Stopped child.*Stopped$/);
+  expect(rowText(/Broken child/)).toMatch(/Broken child.*Failed$/);
+  // Only the real error is counted as failed in the section header.
+  await expect.element(screen.getByText("1 failed")).toBeVisible();
+});

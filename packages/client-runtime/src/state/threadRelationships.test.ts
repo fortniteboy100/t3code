@@ -7,8 +7,105 @@ import {
   immediateThreadRelationships,
   resolveMergeBackTargetThreadId,
   selectLatestSubagentsByChildThread,
+  settledRemoteChildStatus,
+  settledThreadRelationshipStatus,
   threadRelationshipRowStatus,
 } from "./threadRelationships.ts";
+
+describe("a delegated child's status on its parent's row", () => {
+  const failedAt = DateTime.makeUnsafe("2026-12-09T05:00:00.000Z");
+  const child = (patch: Record<string, unknown> = {}) =>
+    ({
+      status: "failed",
+      lastErrorClass: "provider_error",
+      lastErrorCode: "api_error_500",
+      latestRunStopRequested: false,
+      latestRunCompletedAt: failedAt,
+      latestRunStartedAt: null,
+      updatedAt: failedAt,
+      lastVisitedAt: null,
+      ...patch,
+    }) as never;
+
+  it("keeps a real, unseen failure red", () => {
+    expect(settledThreadRelationshipStatus("failed", child())).toBe("failed");
+    expect(settledThreadRelationshipStatus("error", child())).toBe("error");
+  });
+
+  it("shows a usage limit as paused, including a /compact the limit stopped", () => {
+    expect(
+      settledThreadRelationshipStatus("failed", child({ lastErrorClass: "usage_limit" })),
+    ).toBe("paused");
+    expect(
+      settledThreadRelationshipStatus(
+        "failed",
+        child({ lastErrorClass: "usage_limit", lastErrorCode: "compaction_failed" }),
+      ),
+    ).toBe("paused");
+    // A compaction that failed for another reason is still a failure.
+    expect(
+      settledThreadRelationshipStatus("failed", child({ lastErrorCode: "compaction_failed" })),
+    ).toBe("failed");
+  });
+
+  it("shows a stop the user asked for, or a killed provider process, as stopped", () => {
+    expect(settledThreadRelationshipStatus("failed", child({ latestRunStopRequested: true }))).toBe(
+      "interrupted",
+    );
+    expect(
+      settledThreadRelationshipStatus(
+        "failed",
+        child({ lastErrorCode: "process_killed_by_signal" }),
+      ),
+    ).toBe("interrupted");
+  });
+
+  it("settles a failure the person already opened or cleared, and shows a newer one again", () => {
+    const visited = DateTime.makeUnsafe("2026-12-09T05:10:00.000Z");
+    const before = DateTime.makeUnsafe("2026-12-09T04:50:00.000Z");
+    expect(settledThreadRelationshipStatus("failed", child({ lastVisitedAt: visited }))).toBe(
+      "cleared",
+    );
+    expect(settledThreadRelationshipStatus("failed", child({ lastVisitedAt: before }))).toBe(
+      "failed",
+    );
+  });
+
+  it("leaves every other row exactly as it was", () => {
+    for (const status of ["running", "completed", "interrupted", "pending", null]) {
+      expect(
+        settledThreadRelationshipStatus(status, child({ lastErrorClass: "usage_limit" })),
+      ).toBe(status);
+    }
+    // No chat to read, or a chat whose latest run did not fail: nothing to reclassify.
+    expect(settledThreadRelationshipStatus("failed", null)).toBe("failed");
+    expect(settledThreadRelationshipStatus("failed", undefined)).toBe("failed");
+    expect(
+      settledThreadRelationshipStatus(
+        "failed",
+        child({ status: "completed", lastErrorClass: "usage_limit" }),
+      ),
+    ).toBe("failed");
+  });
+
+  it("reads a chat on another PC for a pause or a stop, but cannot know a visit", () => {
+    const remote = (runtime: Record<string, unknown>) =>
+      ({
+        runtime: { status: "failed", lastErrorClass: null, lastErrorCode: null, ...runtime },
+      }) as never;
+    expect(settledRemoteChildStatus("failed", remote({ lastErrorClass: "usage_limit" }))).toBe(
+      "paused",
+    );
+    expect(
+      settledRemoteChildStatus("failed", remote({ lastErrorCode: "process_killed_by_signal" })),
+    ).toBe("interrupted");
+    expect(settledRemoteChildStatus("failed", remote({ lastErrorClass: "provider_error" }))).toBe(
+      "failed",
+    );
+    expect(settledRemoteChildStatus("failed", null)).toBe("failed");
+    expect(settledRemoteChildStatus("failed", { runtime: null } as never)).toBe("failed");
+  });
+});
 
 describe("thread relationships", () => {
   it.each([["running", "completed"]])(

@@ -18,6 +18,8 @@ import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
   isParentThreadRelationship,
+  settledRemoteChildStatus,
+  settledThreadRelationshipStatus,
   threadRelationshipRowStatus,
   orderWebThreadLineageRows,
   resolveMergeBackTargetThreadId,
@@ -176,6 +178,8 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
   readonly rows: ReadonlyArray<Row>;
   readonly expanded: boolean;
   readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
+  /** A row's status once the chat behind it is known; defaults to the row's own. */
+  readonly statusOf?: ((row: Row) => string | null) | undefined;
   readonly children: (rows: ReadonlyArray<Row>) => ReactNode;
 }) {
   const [uncontrolledExpanded, setUncontrolledExpanded] = useState(props.expanded);
@@ -183,7 +187,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
   const [visibleCount, setVisibleCount] = useState(THREAD_LINEAGE_INITIAL_COUNT);
   const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.rows, visibleCount);
   const failedCount = props.rows.filter((row) => {
-    const status = lineageRowStatus(row);
+    const status = (props.statusOf ?? lineageRowStatus)(row);
     return status === "failed" || status === "error";
   }).length;
   if (props.rows.length === 0) return null;
@@ -361,14 +365,17 @@ function RemoteSubagentRow(props: {
         })
       : null,
   );
+  // A task that a usage limit paused, or that was stopped, is not a failure.
   const status = props.agent.status;
-  const failed = status === "failed";
+  const shownStatus = settledRemoteChildStatus(status, child) ?? status;
+  const failed = shownStatus === "failed";
   const timing = {
     status,
     startedAt: props.agent.startedAt ? DateTime.formatIso(props.agent.startedAt) : null,
     completedAt: props.agent.completedAt ? DateTime.formatIso(props.agent.completedAt) : null,
   };
-  const showElapsed = !failed && deriveSubagentElapsedMs(timing, 0) !== null;
+  // A paused or stopped task still shows its word instead of an elapsed time, as a failed one does.
+  const showElapsed = status !== "failed" && deriveSubagentElapsedMs(timing, 0) !== null;
   const title = relationshipThreadTitle({
     title: child?.title ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Subagent`,
     isSubagent: true,
@@ -395,7 +402,7 @@ function RemoteSubagentRow(props: {
             provider={props.provider}
             anyInstanceBadge={props.anyInstanceBadge}
             fallbackIcon={BotIcon}
-            status={status}
+            status={shownStatus}
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
@@ -415,7 +422,7 @@ function RemoteSubagentRow(props: {
               {showElapsed ? (
                 <AgentElapsed agent={timing} compact />
               ) : (
-                threadRelationshipStatusLabel(status, m)
+                threadRelationshipStatusLabel(shownStatus, m)
               )}
             </span>
           </span>
@@ -889,20 +896,30 @@ export function ThreadRelationshipsPanel(props: {
         ? null
         : (graph.nodes.get(mergeTargetThreadId)?.thread?.title ?? null);
 
+  // The family read is fresher than an archived snapshot's copy of an omitted child.
+  const childThreadOf = (threadId: ThreadId) =>
+    (liveShellIds.has(threadId)
+      ? graph.nodes.get(threadId)?.thread
+      : familyShellById.get(threadId)) ??
+    graph.nodes.get(threadId)?.thread ??
+    null;
+  const lineageStatusOf = (row: LineageRow) =>
+    "remote" in row
+      ? lineageRowStatus(row)
+      : settledThreadRelationshipStatus(lineageRowStatus(row), childThreadOf(row.threadId));
+
   const renderRelationshipRow = ({ threadId, edge }: ThreadRelationshipWalkRow) => {
     const node = graph.nodes.get(threadId);
-    // The family read is fresher than an archived snapshot's copy of an omitted child.
-    const childThread =
-      (liveShellIds.has(threadId) ? node?.thread : familyShellById.get(threadId)) ??
-      node?.thread ??
-      null;
+    const childThread = childThreadOf(threadId);
     const isSubagent = edge.kind === "subagent";
     const isMergeTarget = threadId === mergeTargetThreadId;
     const isParent = isParentThreadRelationship(edge, props.threadId);
-    const rowStatus =
+    const rowStatus = settledThreadRelationshipStatus(
       (isParent && threadId === parentRef?.threadId
         ? (node?.thread?.activityRunStatus ?? parentNativeStatus)
-        : undefined) ?? threadRelationshipRowStatus(graph, { threadId, edge });
+        : undefined) ?? threadRelationshipRowStatus(graph, { threadId, edge }),
+      childThread,
+    );
     const RelationshipIcon = isParent
       ? CornerLeftUpIcon
       : isSubagent
@@ -972,6 +989,11 @@ export function ThreadRelationshipsPanel(props: {
         driver={providerDriver}
         elapsed={<AgentElapsed agent={agent} />}
         status={agent.status}
+        settledStatus={
+          rowStatus === "paused" || rowStatus === "cleared" || rowStatus === "interrupted"
+            ? rowStatus
+            : undefined
+        }
         result={agent.result}
         progress={agent.progress}
         parentThread={currentThread ?? undefined}
@@ -999,7 +1021,10 @@ export function ThreadRelationshipsPanel(props: {
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}
-        {agent && !failed && (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
+        {agent &&
+        !failed &&
+        agent.status !== "failed" &&
+        (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
           <span
             className={`shrink-0 text-2xs font-normal tabular-nums text-muted-foreground ${canStopWorkflow ? "min-w-6 text-end" : ""} ${trailingVisibilityClass}`}
           >
@@ -1207,6 +1232,7 @@ export function ThreadRelationshipsPanel(props: {
             <ThreadLineageGroup
               key={`${threadScopeKey}:${group.id}`}
               {...group}
+              statusOf={lineageStatusOf}
               onExpandedChange={
                 group.id === "previous"
                   ? (expanded) => setExpandedPreviousKey(expanded ? threadScopeKey : null)

@@ -5,7 +5,8 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import type { ThreadStructure } from "./models.ts";
+import type { EnvironmentThreadShell, ThreadStructure } from "./models.ts";
+import { settleRelationshipStatus } from "./runFailure.ts";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";
 
@@ -199,6 +200,46 @@ export function threadRelationshipRowStatus(
   }
   const thread = graph.nodes.get(row.threadId)?.thread;
   return thread?.activityRunStatus ?? thread?.status ?? null;
+}
+
+/**
+ * A row's status read against the chat behind it: a usage limit is a pause, a stop is a stop, and
+ * a failure the person already opened or cleared is settled. See settleRelationshipStatus.
+ */
+export function settledThreadRelationshipStatus(
+  status: string | null,
+  thread: OrchestrationV2ThreadShell | null | undefined,
+): string | null {
+  return settleRelationshipStatus(
+    status,
+    thread == null
+      ? null
+      : {
+          status: thread.status,
+          lastErrorClass: thread.lastErrorClass,
+          lastErrorCode: thread.lastErrorCode,
+          stopRequested: thread.latestRunStopRequested,
+          failedAt: thread.latestRunCompletedAt ?? thread.latestRunStartedAt ?? thread.updatedAt,
+          lastVisitedAt: thread.lastVisitedAt,
+        },
+  );
+}
+
+/** The same for a chat on another PC, whose shell carries no visit time: it can pause or stop. */
+export function settledRemoteChildStatus(
+  status: string | null,
+  child: Pick<EnvironmentThreadShell, "runtime"> | null | undefined,
+): string | null {
+  return settleRelationshipStatus(
+    status,
+    child?.runtime == null
+      ? null
+      : {
+          status: child.runtime.status,
+          lastErrorClass: child.runtime.lastErrorClass,
+          lastErrorCode: child.runtime.lastErrorCode,
+        },
+  );
 }
 
 function threadCreatedAtMillis(node: ThreadRelationshipNode | undefined): number | null {

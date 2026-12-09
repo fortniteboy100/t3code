@@ -32,6 +32,10 @@ export function threadRelationshipStatusLabel(
     case "failed":
     case "error":
       return resolve(msg({ context: "agent status" })`Failed`);
+    case "paused":
+      return resolve(msg({ context: "agent status" })`Paused: usage limit`);
+    case "cleared":
+      return resolve(msg({ context: "agent status" })`Cleared`);
     case "cancelled":
     case "interrupted":
       return resolve(msg({ context: "agent status" })`Stopped`);
@@ -101,9 +105,11 @@ export function ThreadRelationshipIcon({
             ? "bg-info"
             : status === "failed" || status === "error"
               ? "bg-destructive"
-              : status === "completed"
-                ? "bg-success"
-                : "bg-muted-foreground/45",
+              : status === "paused"
+                ? "bg-warning"
+                : status === "completed"
+                  ? "bg-success"
+                  : "bg-muted-foreground/45",
         )}
         aria-hidden="true"
       />

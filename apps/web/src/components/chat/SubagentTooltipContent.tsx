@@ -48,6 +48,8 @@ export function SubagentTooltipContent(props: {
   parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | undefined;
   childProject?: Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot"> | undefined;
   status: OrchestrationV2TurnItemStatus;
+  /** A failed status the chat behind it explains: a usage-limit pause, or a failure already cleared. */
+  settledStatus?: "paused" | "cleared" | "interrupted" | undefined;
   result?: string | null | undefined;
   progress?: string | null | undefined;
 }) {
@@ -123,7 +125,7 @@ export function SubagentTooltipContent(props: {
   const entry = entries.find((candidate) => candidate.instanceId === props.provider?.instanceId);
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, entries);
   const working = ["running", "in_progress", "pending", "waiting"].includes(props.status);
-  const failed = ["failed", "error"].includes(props.status);
+  const failed = ["failed", "error"].includes(props.status) && props.settledStatus === undefined;
   const StatusIcon = working
     ? CircleDashedIcon
     : failed
@@ -171,29 +173,37 @@ export function SubagentTooltipContent(props: {
               ? "text-info"
               : failed
                 ? "text-error"
-                : props.status === "completed"
-                  ? "text-success"
-                  : "text-muted-foreground",
+                : props.settledStatus === "paused"
+                  ? "text-warning"
+                  : props.status === "completed"
+                    ? "text-success"
+                    : "text-muted-foreground",
           )}
         >
           <StatusIcon aria-hidden className="size-3 shrink-0" />
-          {props.status === "idle"
-            ? gt({ context: "subagent status" })`idle`
-            : props.status === "pending"
-              ? gt({ context: "subagent status" })`pending`
-              : props.status === "running"
-                ? gt({ context: "subagent status" })`running`
-                : props.status === "waiting"
-                  ? gt({ context: "subagent status" })`waiting`
-                  : props.status === "completed"
-                    ? gt({ context: "subagent status" })`completed`
-                    : props.status === "failed"
-                      ? gt({ context: "subagent status" })`failed`
-                      : props.status === "cancelled"
-                        ? gt({ context: "subagent status" })`cancelled`
-                        : props.status === "interrupted"
-                          ? gt({ context: "subagent status" })`interrupted`
-                          : (props.status as string).replaceAll("_", " ")}
+          {props.settledStatus === "paused"
+            ? gt({ context: "subagent status" })`paused: usage limit`
+            : props.settledStatus === "cleared"
+              ? gt({ context: "subagent status" })`cleared`
+              : props.settledStatus === "interrupted"
+                ? gt({ context: "subagent status" })`interrupted`
+                : props.status === "idle"
+                  ? gt({ context: "subagent status" })`idle`
+                  : props.status === "pending"
+                    ? gt({ context: "subagent status" })`pending`
+                    : props.status === "running"
+                      ? gt({ context: "subagent status" })`running`
+                      : props.status === "waiting"
+                        ? gt({ context: "subagent status" })`waiting`
+                        : props.status === "completed"
+                          ? gt({ context: "subagent status" })`completed`
+                          : props.status === "failed"
+                            ? gt({ context: "subagent status" })`failed`
+                            : props.status === "cancelled"
+                              ? gt({ context: "subagent status" })`cancelled`
+                              : props.status === "interrupted"
+                                ? gt({ context: "subagent status" })`interrupted`
+                                : (props.status as string).replaceAll("_", " ")}
         </span>
         {props.elapsed}
       </div>
