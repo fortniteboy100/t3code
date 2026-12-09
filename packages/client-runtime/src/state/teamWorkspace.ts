@@ -28,6 +28,7 @@ export function createTeamWorkspaceEnvironmentAtoms<R, E>(
     label: "environment-data:team-workspace:usage",
     tag: TEAM_WORKSPACE_WS_METHODS.getUsageSummary,
     staleTimeMs: 60_000,
+    refreshIntervalMs: 60_000,
   });
   const candidates = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:team-workspace:candidates",

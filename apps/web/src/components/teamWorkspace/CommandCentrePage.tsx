@@ -1,5 +1,3 @@
-import { PROVIDER_DISPLAY_NAMES, type TeamId, type TeamUsageReading } from "@t3tools/contracts";
-import { isUsageReadingStale } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import type { CSSProperties } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -19,12 +17,8 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { useTeamUsage, useTeamWorkspace, type TeamMachine } from "../../state/teamWorkspace";
-import {
-  formatCompactDateTimeTimestamp,
-  formatElapsedDurationLabel,
-  formatFullTimestamp,
-} from "../../timestampFormat";
+import { useTeamWorkspace } from "../../state/teamWorkspace";
+import { formatCompactDateTimeTimestamp, formatElapsedDurationLabel } from "../../timestampFormat";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { SidebarInset } from "../ui/sidebar";
 import { Button } from "../ui/button";
@@ -34,7 +28,7 @@ import { CommandCentrePager, useCommandCentrePagination } from "./CommandCentreP
 import { COMMAND_CENTRE_TIMELINE_PAGE_SIZE, CommandCentreTimeline } from "./CommandCentreTimeline";
 import { buildTimeline } from "./commandCentreTimelineLogic";
 import { useCommandCentreMute } from "./useCommandCentreAttention";
-import { barColor } from "../usage/UsageLimits";
+import { TeamUsageSummary } from "./TeamUsage";
 import {
   buildCommandCentreActivity,
   type ActivityStatus,
@@ -42,7 +36,7 @@ import {
 } from "./commandCentreActivity";
 import { useOpenTeamThread } from "./teamWorkspacePresentation";
 
-type TimestampFormat = Parameters<typeof formatFullTimestamp>[1];
+type TimestampFormat = Parameters<typeof formatCompactDateTimeTimestamp>[1];
 
 const panel = "min-w-0 rounded-xl border border-border/80 bg-card text-card-foreground";
 const heading = "flex items-center gap-2.5 px-4 py-3.5 text-sm font-semibold";
@@ -176,127 +170,6 @@ function ActivityGroup({
   );
 }
 
-function UsageWindow({
-  label,
-  reading,
-  stale,
-  color,
-  timestampFormat,
-}: {
-  label: string;
-  reading: TeamUsageReading | null;
-  stale: boolean;
-  color: string;
-  timestampFormat: TimestampFormat;
-}) {
-  const gt = useGT();
-  if (reading === null) {
-    return (
-      <div className="text-xs">
-        <div className="font-medium">{label}</div>
-        <div className="text-muted-foreground">{gt`Unavailable`}</div>
-      </div>
-    );
-  }
-  const used = Math.round(reading.usedPercent);
-  const checkedAt = formatFullTimestamp(reading.checkedAt, timestampFormat);
-  const resetsAt = reading.resetsAt ? formatFullTimestamp(reading.resetsAt, timestampFormat) : null;
-  return (
-    <div className="min-w-0 text-xs">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-        <span className="font-medium">{label}</span>
-        <span className="tabular-nums">{gt`${{ used }}% used`}</span>
-      </div>
-      <div aria-hidden className="my-1.5 h-1 overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full rounded-full"
-          style={{ width: `${used}%`, backgroundColor: color }}
-        />
-      </div>
-      <div className="flex flex-wrap gap-x-2 text-2xs leading-snug text-muted-foreground tabular-nums">
-        {reading.resetsAt && resetsAt ? (
-          <time dateTime={reading.resetsAt}>{gt`Resets ${{ resetsAt }}`}</time>
-        ) : (
-          <span>{gt`Reset time unavailable`}</span>
-        )}
-        <time dateTime={reading.checkedAt}>{gt`Checked ${{ checkedAt }}`}</time>
-        {stale ? <span className="text-warning">{gt`Stale reading`}</span> : null}
-      </div>
-    </div>
-  );
-}
-
-function MachineUsage({
-  machine,
-  teamId,
-  timestampFormat,
-  now,
-}: {
-  machine: TeamMachine;
-  teamId: TeamId;
-  timestampFormat: TimestampFormat;
-  now: number;
-}) {
-  const gt = useGT();
-  const { summary, stale, loading } = useTeamUsage(machine, teamId);
-  return (
-    <section className="grid gap-3 border-t border-border/65 px-4 py-3.5">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold">
-            {machine.operator?.name ?? machine.label}
-          </h3>
-          <span className="block truncate text-2xs text-muted-foreground">{machine.label}</span>
-        </div>
-        <span
-          className={cn(
-            "shrink-0 text-2xs",
-            machine.state === "connected" ? "text-muted-foreground" : "text-warning",
-          )}
-        >
-          {machine.state === "connected"
-            ? gt`Online`
-            : machine.state === "connecting"
-              ? gt`Connecting…`
-              : gt`Offline`}
-        </span>
-      </div>
-      {summary?.providers.length ? (
-        summary.providers.map(({ driver, session, weekly }) => (
-          <div key={driver} className="grid gap-2 rounded-lg border border-border/65 px-3 py-2.5">
-            <h4 className="text-xs font-semibold">{PROVIDER_DISPLAY_NAMES[driver] ?? driver}</h4>
-            <div className="grid grid-cols-2 gap-3">
-              <UsageWindow
-                label={gt`5-hour`}
-                reading={session}
-                stale={
-                  stale ||
-                  (session !== null && (session.stale || isUsageReadingStale(session, now)))
-                }
-                color={barColor(driver)}
-                timestampFormat={timestampFormat}
-              />
-              <UsageWindow
-                label={gt`Weekly`}
-                reading={weekly}
-                stale={
-                  stale || (weekly !== null && (weekly.stale || isUsageReadingStale(weekly, now)))
-                }
-                color={barColor(driver)}
-                timestampFormat={timestampFormat}
-              />
-            </div>
-          </div>
-        ))
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {loading ? gt`Reading cached usage…` : gt`Usage readings unavailable.`}
-        </p>
-      )}
-    </section>
-  );
-}
-
 export function CommandCentrePage() {
   const gt = useGT();
   const team = useTeamWorkspace(true);
@@ -355,7 +228,7 @@ export function CommandCentrePage() {
       </WorkspacePageHeader>
       <div className="@container scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div
-          className="mx-auto grid gap-3 px-3 py-3 @min-[62rem]:h-full @min-[62rem]:min-h-[30rem] @min-[62rem]:grid-cols-[minmax(13rem,1fr)_minmax(0,3fr)_minmax(13rem,1fr)] @min-[62rem]:grid-rows-[minmax(0,1fr)_min(34dvh,var(--command-timeline-height))] @min-[62rem]:gap-4 @min-[62rem]:px-4"
+          className="mx-auto grid gap-3 px-3 py-3 @min-[62rem]:h-full @min-[62rem]:min-h-[30rem] @min-[62rem]:grid-cols-[minmax(13rem,1fr)_minmax(0,2.6fr)_minmax(17rem,1.3fr)] @min-[62rem]:grid-rows-[minmax(0,1fr)_min(34dvh,var(--command-timeline-height))] @min-[62rem]:gap-4 @min-[62rem]:px-4"
           style={{ "--command-timeline-height": `${timelineHeight}px` } as CSSProperties}
         >
           <CommandCentreMap
@@ -421,19 +294,9 @@ export function CommandCentrePage() {
                 <GaugeIcon aria-hidden className="size-4 text-muted-foreground" />
                 <T>Usage</T>
               </h2>
-              {teamId === undefined ? (
-                <p className="border-t px-4 py-4 text-sm text-muted-foreground">{gt`Usage readings unavailable.`}</p>
-              ) : (
-                team.machines.map((machine) => (
-                  <MachineUsage
-                    key={machine.environmentId}
-                    machine={machine}
-                    teamId={teamId}
-                    timestampFormat={timestampFormat}
-                    now={now}
-                  />
-                ))
-              )}
+              <div className="border-t border-border/65">
+                <TeamUsageSummary />
+              </div>
             </section>
             <section aria-label={gt`Team chat`} className={panel}>
               <h2 className={heading}>

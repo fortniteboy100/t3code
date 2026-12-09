@@ -120,7 +120,15 @@ export function usageHandoffHint(people: readonly PersonUsageView[]) {
       TEAM_USAGE_WINDOWS.flatMap((kind) => {
         const window = person.windows[kind];
         return windowRisk(window) && window.reading
-          ? [{ id: person.id, name: person.name, kind, used: window.reading.usedPercent }]
+          ? [
+              {
+                id: person.id,
+                name: person.name,
+                kind,
+                used: window.reading.usedPercent,
+                reason: window.reading.usedPercent >= NEAR_LIMIT ? "usage" : "forecast",
+              },
+            ]
           : [];
       }),
     )

@@ -44,6 +44,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import TeamWorkspaceSidebar from "./teamWorkspace/TeamWorkspaceSidebar";
 import { CommandCentreAttentionCoordinator } from "./teamWorkspace/CommandCentreAttentionCoordinator";
+import { TeamUsageLayout } from "./teamWorkspace/TeamUsage";
 import { TeamWorkspaceDialogs } from "./teamWorkspace/TeamWorkspaceDialogs";
 import { useWorkspaceView } from "../state/teamWorkspace";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -518,7 +519,7 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
-        {children}
+        <TeamUsageLayout modalOpen={isAppModalPage(renderedPathname)}>{children}</TeamUsageLayout>
         <BackgroundThreadAnnouncer />
         <CommandCentreAttentionCoordinator />
         {workspaceView === "team" ? <TeamWorkspaceDialogs /> : null}

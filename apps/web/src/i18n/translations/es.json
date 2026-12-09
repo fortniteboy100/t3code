@@ -23270,5 +23270,39 @@
   "8fff6d7d8ce8c7a6": "Task needs you",
   "9d8661ea115638b2": ["Runs on ", ["machine"]],
   "9ab3bbbc5727466a": [["completed"], " of ", ["total"], " tasks complete"],
-  "b6c0e36969324542": [["first"], "–", ["end"], " of ", ["total"]]
+  "b6c0e36969324542": [["first"], "–", ["end"], " of ", ["total"]],
+  "97aa1023a9b5d9ab": "At this pace, won't run out before reset",
+  "14f8d5410f83d757": ["At this pace, runs out ", ["time"]],
+  "b4e2f80e03059e86": "More headroom",
+  "03c2d9039129340e": [
+    ["person"],
+    " is on pace to run out (",
+    ["window"],
+    "). ",
+    ["teammate"],
+    " has ",
+    ["left"],
+    "% left. Give the next task to ",
+    ["teammate"],
+    "?"
+  ],
+  "212224df6dbfab1d": [
+    ["person"],
+    " is at ",
+    ["used"],
+    "% (",
+    ["window"],
+    "). ",
+    ["teammate"],
+    " has ",
+    ["left"],
+    "% left. Give the next task to ",
+    ["teammate"],
+    "?"
+  ],
+  "07e431565b5312ee": "Collapse team usage",
+  "906570e31363b249": "Expand team usage",
+  "804679405ed5f347": ["Usage for ", ["person"], ", ", ["provider"]],
+  "1cc26c27195b0cb6": "Team usage",
+  "688b34a72dc1fa66": "Team usage"
 }

@@ -11,11 +11,9 @@ import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   type TeamBoardPost,
-  type TeamId,
   type TeamPerson,
   TeamWorkspaceListSharedResult,
   type TeamWorkspaceProfile,
-  TeamWorkspaceUsageSummary,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -157,8 +155,9 @@ function useLastListings(
  * same team as this client's own machine take part; a listing kept from before a machine dropped
  * stays readable and is marked stale.
  */
-export function useTeamWorkspace(includeActivity = false): TeamWorkspaceState {
-  const { environments } = useEnvironments();
+export function useTeamWorkspace(includeActivity = false, enabled = true): TeamWorkspaceState {
+  const { environments: availableEnvironments } = useEnvironments();
+  const environments = enabled ? availableEnvironments : [];
   const homeEnvironmentId = usePrimaryEnvironmentId();
   const ids = environments.map((environment) => environment.environmentId);
   const lists = includeActivity ? activityListsAtom : sharedListsAtom;
@@ -170,13 +169,12 @@ export function useTeamWorkspace(includeActivity = false): TeamWorkspaceState {
   const homeIndex = ids.findIndex((id) => id === homeEnvironmentId);
   const homeResult = homeIndex === -1 ? undefined : results[homeIndex];
   const lastListings = useLastListings(ids, results, includeActivity);
-  const [priorTeamListings] = useLocalStorage(
-    LAST_LISTINGS_STORAGE_KEY,
+  const [alternateListings] = useLocalStorage(
+    includeActivity ? LAST_LISTINGS_STORAGE_KEY : LAST_ACTIVITY_STORAGE_KEY,
     NO_LAST_LISTINGS,
     LastListingsSchema,
   );
-  const savedListing = (id: EnvironmentId) =>
-    lastListings[id] ?? (includeActivity ? priorTeamListings[id] : undefined);
+  const savedListing = (id: EnvironmentId) => lastListings[id] ?? alternateListings[id];
   const home = homeResult
     ? ((
         Option.getOrNull(AsyncResult.value(homeResult)) ??
@@ -239,29 +237,6 @@ export function useTeamWorkspace(includeActivity = false): TeamWorkspaceState {
     me,
     machines,
     model: buildTeamWorkspace({ listings, me }),
-  };
-}
-
-const LastUsageSchema = Schema.NullOr(TeamWorkspaceUsageSummary);
-
-export function useTeamUsage(machine: TeamMachine, teamId: TeamId) {
-  const { environmentId, state } = machine;
-  const result = useAtomValue(teamWorkspaceEnvironment.usage({ environmentId, input: { teamId } }));
-  const [lastUsage, setLastUsage] = useLocalStorage(
-    `t3code:team-workspace:usage:${JSON.stringify([teamId, environmentId])}`,
-    null,
-    LastUsageSchema,
-  );
-  const fresh = result._tag === "Success" ? result.value : null;
-  const saveUsage = useStableCallback(setLastUsage);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the redacted reading for when the PC is offline.
-  useEffect(() => {
-    if (fresh !== null && !result.waiting) saveUsage(fresh);
-  }, [fresh, result.waiting, saveUsage]);
-  return {
-    summary: Option.getOrNull(AsyncResult.value(result)) ?? lastUsage,
-    stale: state !== "connected" || fresh === null || result.waiting,
-    loading: state === "connected" && result._tag === "Initial",
   };
 }
 

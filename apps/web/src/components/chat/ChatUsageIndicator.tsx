@@ -10,7 +10,9 @@ import { environmentPresentations } from "../../state/presentation";
 import { formatCompactDateTimeTimestamp } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { barColor } from "../usage/UsageLimits";
+import { barColor } from "../usage/usageProviders";
+import { UsageOrb } from "../usage/UsageOrb";
+import { useDisplayedTeamUsage } from "../teamWorkspace/teamUsageData";
 import { collectChatUsageLimits } from "./ChatUsageIndicator.logic";
 
 const FALLBACK_COLORS = [
@@ -51,6 +53,11 @@ function UsageWindow({
 }
 
 export function ChatUsageIndicator() {
+  const teamUsage = useDisplayedTeamUsage();
+  return teamUsage ? null : <StandaloneChatUsageIndicator />;
+}
+
+function StandaloneChatUsageIndicator() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
@@ -105,16 +112,7 @@ export function ChatUsageIndicator() {
               </div>
             }
           >
-            <span
-              aria-hidden
-              className="relative size-5 overflow-hidden rounded-full border border-current/55 bg-current/10"
-              style={{ color }}
-            >
-              <span
-                className="absolute inset-x-0 bottom-0 border-t border-current/50 bg-current/75"
-                style={{ height: `${used}%`, borderTopWidth: used === 0 ? 0 : undefined }}
-              />
-            </span>
+            <UsageOrb used={used} color={color} />
           </SharedTooltipTrigger>
         );
       })}

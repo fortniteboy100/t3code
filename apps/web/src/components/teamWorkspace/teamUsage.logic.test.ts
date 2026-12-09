@@ -96,7 +96,7 @@ describe("usageHandoffHint", () => {
       person("George", windowAt(10), windowAt(40)),
     ];
     expect(usageHandoffHint(people)).toEqual({
-      risk: { id: "Matthew", name: "Matthew", kind: "weekly", used: 85 },
+      risk: { id: "Matthew", name: "Matthew", kind: "weekly", used: 85, reason: "usage" },
       alternative: { name: "George", remaining: 60 },
     });
     expect(mostUsageHeadroom(people, "weekly")).toBe("George");
@@ -105,7 +105,10 @@ describe("usageHandoffHint", () => {
   it("treats an early exhaustion forecast as risk even below the percentage threshold", () => {
     const george = person("George", windowAt(40));
     const matthew = person("Matthew", windowAt(70, { forecast: { kind: "runs-out", at: at(20) } }));
-    expect(usageHandoffHint([matthew, george])?.alternative.name).toBe("George");
+    expect(usageHandoffHint([matthew, george])).toMatchObject({
+      risk: { reason: "forecast" },
+      alternative: { name: "George" },
+    });
   });
 
   it("does not recommend an unavailable, stale, or also constrained account", () => {
