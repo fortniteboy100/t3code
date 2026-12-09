@@ -594,6 +594,8 @@ function PoolWindowCard({
 }) {
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const refillIso = nextRefill ? new Date(nextRefill.at).toISOString() : undefined;
+  const refillTime = useLimitResetTime(refillIso, now);
   return (
     <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
       <div className="flex flex-col gap-1">
@@ -619,6 +621,9 @@ function PoolWindowCard({
               </span>{" "}
               in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
             </T>
+            <time className="ms-2" dateTime={refillIso}>
+              {refillTime}
+            </time>
           </span>
         ) : null}
       </div>

@@ -175,10 +175,7 @@ export function formatChatTimestampTooltip(
 }
 
 export function formatFullTimestamp(isoDate: string, timestampFormat: TimestampFormat): string {
-  return new Date(isoDate).toLocaleString(
-    timestampLocale,
-    timestampFormat === "locale" ? undefined : { hour12: timestampFormat === "12-hour" },
-  );
+  return formatCompactDateTimeTimestamp(isoDate, timestampFormat, Date.now());
 }
 
 export function formatShortTimestamp(
@@ -228,11 +225,19 @@ export function formatCompactDateTimeTimestamp(
       month: "short",
       ...(includeYear ? { year: "numeric" } : {}),
       ...getTimestampFormatOptions(timestampFormat, false),
+      hour: "2-digit",
       timeZone: "UTC",
     });
     compactDateTimeFormatters.set(key, formatter);
   }
-  return formatter.format(wallClockAsUtc(date));
+  const parts = formatter.formatToParts(wallClockAsUtc(date));
+  return parts
+    .map((part, index) =>
+      part.type === "literal" && parts[index - 1]?.type === "weekday"
+        ? part.value.replace(/^,\s*/, " ")
+        : part.value,
+    )
+    .join("");
 }
 
 /** A wall-clock `H:MM` or `HH:MM` that names no date or zone, such as a daily schedule's time. */

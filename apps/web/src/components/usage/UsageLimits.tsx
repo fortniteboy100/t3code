@@ -28,7 +28,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { formatCompactDateTimeTimestamp } from "../../timestampFormat";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -137,7 +137,7 @@ function WindowBar({
   const [barRef, paceMark] = usePaceMark(timeLeft);
   const resetsIn = formatResetsIn(window, now, m);
   const resetsAt = window.resetsAt
-    ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
+    ? formatCompactDateTimeTimestamp(window.resetsAt, timestampFormat, now)
     : null;
   const label = window.label;
   const summary =
@@ -219,6 +219,7 @@ export function LimitWindows({
   readonly compact?: boolean;
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
   return (
@@ -226,7 +227,7 @@ export function LimitWindows({
       className={
         compact
           ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
-          : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
+          : "grid grid-cols-[11rem_minmax(0,1fr)_auto] gap-x-4 gap-y-1"
       }
     >
       {windows.map((window) => {
@@ -241,9 +242,16 @@ export function LimitWindows({
               </span>
             </span>
             <WindowBar color={color} window={window} now={now} />
-            <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+            <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
               {pace ? <PaceIcon pace={pace} /> : null}
-              <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
+              <span className="ms-auto text-end">
+                {resetsIn}
+                {window.resetsAt ? (
+                  <time className="block" dateTime={window.resetsAt}>
+                    {formatCompactDateTimeTimestamp(window.resetsAt, timestampFormat, now)}
+                  </time>
+                ) : null}
+              </span>
             </span>
           </Fragment>
         );

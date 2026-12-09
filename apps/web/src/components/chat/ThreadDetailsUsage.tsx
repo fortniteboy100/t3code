@@ -26,7 +26,7 @@ import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/contex
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { formatCompactDateTimeTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
@@ -264,7 +264,7 @@ function LimitRow({
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,
     window.resetsAt && resetsAt > now
-      ? gt`Resets in ${{ duration: formatDuration(resetsAt - now, m) }} · ${{ time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m) }}`
+      ? gt`Resets in ${{ duration: formatDuration(resetsAt - now, m) }} · ${{ time: formatCompactDateTimeTimestamp(window.resetsAt, timestampFormat, now) }}`
       : null,
   ].filter((detail) => detail !== null);
   return (
@@ -307,7 +307,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
     next && resetsAt
       ? {
           duration: formatDuration(next.at - now, m),
-          time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
+          time: formatCompactDateTimeTimestamp(resetsAt, timestampFormat, now),
         }
       : null;
   const details = [
