@@ -430,7 +430,8 @@ export function createEnvironmentThreadShellAtoms(input: {
     );
     const parentOf = (environmentId: EnvironmentId, thread: OrchestrationV2ThreadShell) =>
       thread.delegatedFrom ??
-      (thread.lineage.relationshipToParent === "subagent" && thread.lineage.parentThreadId !== null
+      ((thread.lineage.relationshipToParent === "subagent" || thread.lineage.sideChat === true) &&
+      thread.lineage.parentThreadId !== null
         ? { environmentId, threadId: thread.lineage.parentThreadId }
         : null);
     for (const environmentId of connected) {

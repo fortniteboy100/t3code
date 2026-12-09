@@ -369,6 +369,45 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it("shows a parent as working while a subagent or side chat under it works", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const root = { ...v2ThreadShell, status: "completed" as const };
+    const child = (id: string, lineage: Partial<typeof root.lineage>, working: boolean) => ({
+      ...root,
+      id: ThreadId.make(id),
+      status: working ? ("running" as const) : ("completed" as const),
+      activityRunStatus: working ? ("running" as const) : null,
+      latestRunId: RunId.make(`${id}-run`),
+      lineage: { ...root.lineage, parentThreadId: root.id, ...lineage },
+    });
+    const sideChat = (working: boolean) =>
+      child(
+        "side-chat",
+        { relationshipToParent: "fork" as const, sideChat: true as const },
+        working,
+      );
+    const subagent = (working: boolean) =>
+      child("subagent", { relationshipToParent: "subagent" as const }, working);
+    const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
+    const dispose = registry.mount(parent);
+    const set = (...children: ReadonlyArray<typeof v2ThreadShell>) =>
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [root, ...children],
+      });
+
+    set(sideChat(false), subagent(false));
+    expect(registry.get(parent)?.remoteWorking).toBe(false);
+    set(sideChat(true), subagent(false));
+    expect(registry.get(parent)?.remoteWorking).toBe(true);
+    set(sideChat(false), subagent(true));
+    expect(registry.get(parent)?.remoteWorking).toBe(true);
+    set(sideChat(false), subagent(false));
+    expect(registry.get(parent)?.remoteWorking).toBe(false);
+    dispose();
+    registry.dispose();
+  });
+
   it("asks for input while the agent waits on work only the user can finish", () => {
     const waiting = (task: { readonly needsUserAction?: true }) =>
       presentThreadShell(environmentId, {
