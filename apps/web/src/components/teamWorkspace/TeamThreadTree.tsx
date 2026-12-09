@@ -5,11 +5,18 @@ import {
   CircleDotIcon,
   CircleIcon,
   CircleXIcon,
+  XIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { cn } from "../../lib/utils";
-import { teamStatusLabel, teamStatusTone, type TeamStatusTone } from "./teamWorkspacePresentation";
+import {
+  teamFailedAt,
+  teamStatusLabel,
+  teamStatusTone,
+  type TeamStatusTone,
+} from "./teamWorkspacePresentation";
+import { useClearFailedStatus } from "../../hooks/useThreadActions";
 
 const toneIcon: Record<TeamStatusTone, typeof CircleIcon> = {
   active: CircleDotIcon,
@@ -55,6 +62,8 @@ export function TeamThreadTreeRow({
   tree: TeamTreeState;
 }) {
   const gt = useGT();
+  const clearFailedStatus = useClearFailedStatus();
+  const failedAt = teamFailedAt(node.thread);
   const expanded = node.children.length > 0 && tree.isExpanded(node.key);
   const active = tree.activeKey === node.key;
   const assignee = node.thread.team?.assignee ?? null;
@@ -116,6 +125,16 @@ export function TeamThreadTreeRow({
               : ""}
           </span>
         </button>
+        {failedAt === null ? null : (
+          <button
+            type="button"
+            className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            aria-label={gt`Clear failed status for ${{ title: node.thread.title }}`}
+            onClick={() => clearFailedStatus(node.ref, failedAt)}
+          >
+            <XIcon aria-hidden className="size-3.5" />
+          </button>
+        )}
       </div>
       {expanded ? (
         <ul className="ml-[0.85rem] border-l border-border/70" aria-label={gt`Delegated work`}>

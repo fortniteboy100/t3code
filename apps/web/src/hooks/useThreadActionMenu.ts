@@ -27,6 +27,7 @@ import { msg } from "gt-react";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
+  failedRunToClear,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -103,6 +104,7 @@ export function useThreadActionMenu(input: {
     archiveThread,
     deleteThread,
     markThreadUnread,
+    clearThreadFailure,
     turnThreadIntoProject,
   } = useThreadActions();
   const setThreadGroups = useSetThreadGroups();
@@ -161,6 +163,7 @@ export function useThreadActionMenu(input: {
       isRegeneratingTitle,
       isRunning: !threadRuntimeCanArchive(thread.runtime),
       hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+      hasFailedRun: failedRunToClear(thread) !== null,
       supports,
       snoozePresets,
       canShareWithGuest,
@@ -300,6 +303,9 @@ export function useThreadActionMenu(input: {
         }
         case "mark-unread":
           markThreadUnread(threadRef);
+          return;
+        case "clear-failure":
+          clearThreadFailure(threadRef, failedRunToClear(thread)?.failedAt ?? null);
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");

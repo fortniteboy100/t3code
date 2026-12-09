@@ -28,10 +28,10 @@ export const defaultCommandCentreLayout: CommandCentreLayout = {
 };
 
 export type CommandCentreDividerId = "left" | "right" | "timeline" | "chat";
-export const SIZED_DIVIDERS = ["left", "right", "timeline", "chat"] as const;
+const SIZED_DIVIDERS = ["left", "right", "timeline", "chat"] as const;
 
 /** The gap a divider sits in (1rem). */
-export const DIVIDER_GAP = 16;
+const DIVIDER_GAP = 16;
 export const LEFT_MIN = 208;
 export const RIGHT_MIN = 272;
 export const TIMELINE_MIN = 132;

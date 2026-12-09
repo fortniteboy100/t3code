@@ -271,6 +271,16 @@ export const layer = Layer.effect(
       archived: shell.archivedAt !== null,
       status: shell.status,
       awaitingInput: shell.pendingRuntimeRequest !== null,
+      ...(shell.status === "failed"
+        ? {
+            lastErrorClass: shell.lastErrorClass ?? null,
+            lastErrorCode: shell.lastErrorCode ?? null,
+            ...(shell.latestRunStopRequested === undefined
+              ? {}
+              : { latestRunStopRequested: shell.latestRunStopRequested }),
+          }
+        : {}),
+      ...(shell.lastVisitedAt === undefined ? {} : { lastVisitedAt: shell.lastVisitedAt }),
       ...(shell.delegatedWork === undefined ? {} : { delegatedWork: shell.delegatedWork }),
       lineage: shell.lineage,
       ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),

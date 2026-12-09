@@ -1,4 +1,5 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
+import { classifyRunFailure } from "./runFailure.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -79,7 +80,9 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
     return "waiting";
   }
   if (thread.runtime?.status === "failed") {
-    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+    // A usage limit is a pause and a stop is not an error: only a real failure is red.
+    const kind = classifyRunFailure(thread.runtime);
+    return kind === "paused" ? "limited" : kind === "stopped" ? "ready" : "failed";
   }
   return "ready";
 }

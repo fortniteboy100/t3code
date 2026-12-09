@@ -1,5 +1,9 @@
 import type { ContextMenuItem, ThreadGroup } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  classifyRunFailure,
+  type RunFailureReason,
+} from "@t3tools/client-runtime/state/run-failure";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -24,6 +28,7 @@ export type ThreadActionMenuId =
   | "rename"
   | "regenerate-title"
   | "mark-unread"
+  | "clear-failure"
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -124,6 +129,8 @@ export interface ThreadActionMenuState {
   readonly isRunning: boolean;
   /** The server marks unread against the latest run's completion, so in-flight runs cannot be. */
   readonly hasCompletedRun: boolean;
+  /** The latest run really failed (not a pause or a stop), so its failed status can be cleared. */
+  readonly hasFailedRun?: boolean;
   readonly supports: {
     readonly settlement: boolean;
     readonly autoSettleOptOut: boolean;
@@ -148,6 +155,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "clear-failure",
     "share-guest",
     "copy",
     "copy-path",
@@ -165,6 +173,29 @@ export function canMarkLatestRunUnread(
   run: { readonly status: string; readonly completedAt?: string | null } | null | undefined,
 ): boolean {
   return run?.completedAt != null && run.status !== "interrupted" && run.status !== "cancelled";
+}
+
+/**
+ * Set when the thread's latest run failed for real, with the time it did, which is what clearing
+ * acknowledges. Null for any other run, a pause or a stop included.
+ */
+export function failedRunToClear(thread: {
+  readonly latestRun?:
+    | {
+        readonly status: string;
+        readonly completedAt?: string | null;
+        readonly startedAt?: string | null;
+        readonly requestedAt?: string | null;
+      }
+    | null
+    | undefined;
+  readonly runtime?: RunFailureReason | null | undefined;
+}): { readonly failedAt: string | null } | null {
+  const run = thread.latestRun;
+  if (run?.status !== "failed" || classifyRunFailure(thread.runtime ?? {}) !== "failed") {
+    return null;
+  }
+  return { failedAt: run.completedAt ?? run.startedAt ?? run.requestedAt ?? null };
 }
 
 export function isThreadTriageAction(action: string): boolean {
@@ -306,6 +337,15 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
+      : []),
+    ...(state.hasFailedRun
+      ? [
+          {
+            id: "clear-failure" as const,
+            label: resolve(msg("Clear failed status")),
+            icon: "circle-check",
+          },
+        ]
       : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]

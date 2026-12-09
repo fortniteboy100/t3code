@@ -576,6 +576,10 @@
       "types": "./src/state/threadUndo.ts",
       "default": "./src/state/threadUndo.ts"
     },
+    "./state/run-failure": {
+      "types": "./src/state/runFailure.ts",
+      "default": "./src/state/runFailure.ts"
+    },
     "./state/thread-settled": {
       "types": "./src/state/threadSettled.ts",
       "default": "./src/state/threadSettled.ts"

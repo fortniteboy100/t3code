@@ -250,3 +250,101 @@ describe("Command centre activity", () => {
     ]);
   });
 });
+
+describe("Command centre failed runs", () => {
+  const failedAt = at(20);
+  // A task that ran on George's PC and failed 20 minutes ago.
+  function failedRows(patch: Partial<TeamSharedThread> = {}) {
+    const run = {
+      runId: taskRun,
+      status: "failed",
+      model: { requested: "sonnet", executed: "sonnet-4-6" },
+      startedAt: at(40),
+      completedAt: failedAt,
+    } as const;
+    const child = thread(childId, {
+      status: "failed",
+      activityRun: run,
+      delegatedFrom: { environmentId: matthewPc, threadId: masterId, title: "Master" },
+      ...patch,
+    });
+    const failedTask = { ...task, status: "failed", completedAt: failedAt } as const;
+    return buildCommandCentreActivity(
+      team([thread(masterId, { team: masterMeta, tasks: [failedTask] })], [child]),
+      [matthewMachine, georgeMachine],
+      now,
+    );
+  }
+  const taskRow = (rows: ReturnType<typeof failedRows>) =>
+    rows.rows.find((row) => row.kind === "task");
+
+  it("keeps a real error red, and offers to clear it on the PC that hosts the chat", () => {
+    const rows = failedRows({ lastErrorClass: "provider_error", lastErrorCode: "api_error_500" });
+    expect(rows.attention.map((row) => row.status)).toEqual(["failed"]);
+    expect(taskRow(rows)).toMatchObject({
+      status: "failed",
+      cleared: false,
+      failedAt: DateTime.formatIso(failedAt),
+      ref: { environmentId: georgePc, threadId: childId },
+    });
+  });
+
+  it("calls a usage limit a pause, and a stop a stop: neither needs attention", () => {
+    const paused = failedRows({ lastErrorClass: "usage_limit" });
+    expect(paused.attention).toEqual([]);
+    expect(taskRow(paused)).toMatchObject({ status: "paused", failedAt: null });
+    const limitCode = failedRows({ lastErrorCode: "rate_limited" });
+    expect(taskRow(limitCode)?.status).toBe("paused");
+    const stopped = failedRows({ latestRunStopRequested: true });
+    expect(stopped.attention).toEqual([]);
+    expect(taskRow(stopped)).toMatchObject({ status: "stopped", failedAt: null, cleared: false });
+    const killed = failedRows({ lastErrorCode: "process_killed_by_signal" });
+    expect(taskRow(killed)?.status).toBe("stopped");
+  });
+
+  it("a cleared failure stays cleared, and a newer failure shows again", () => {
+    // George's PC recorded a visit after the failure: the failure is cleared.
+    const cleared = failedRows({ lastVisitedAt: at(5) });
+    expect(cleared.attention).toEqual([]);
+    expect(taskRow(cleared)).toMatchObject({ status: "stopped", cleared: true, failedAt: null });
+    // The same listing read again, later, is still cleared.
+    expect(taskRow(failedRows({ lastVisitedAt: at(5) }))?.cleared).toBe(true);
+    // A visit from before the failure does not clear it.
+    const before = failedRows({ lastVisitedAt: at(30) });
+    expect(before.attention.map((row) => row.status)).toEqual(["failed"]);
+    expect(taskRow(before)?.cleared).toBe(false);
+  });
+
+  it("clears a failed master chat off the list, and leaves a task with no chat alone", () => {
+    const run = {
+      runId: RunId.make("master-run"),
+      status: "failed",
+      model: { requested: "opus", executed: null },
+      startedAt: at(40),
+      completedAt: failedAt,
+    } as const;
+    const master = (patch: Partial<TeamSharedThread> = {}) =>
+      buildCommandCentreActivity(
+        team([
+          thread(masterId, { status: "failed", team: masterMeta, activityRun: run, ...patch }),
+        ]),
+        [matthewMachine, georgeMachine],
+        now,
+      );
+    expect(master().attention).toMatchObject([{ kind: "master", status: "failed" }]);
+    expect(master({ lastVisitedAt: at(1) }).rows).toEqual([]);
+    expect(master({ lastErrorClass: "usage_limit" }).rows).toEqual([]);
+    // A task whose chat is not listed cannot be cleared: there is nowhere to record it.
+    const orphan = buildCommandCentreActivity(
+      team([
+        thread(masterId, {
+          team: masterMeta,
+          tasks: [{ ...task, child: null, status: "failed", completedAt: failedAt }],
+        }),
+      ]),
+      [matthewMachine, georgeMachine],
+      now,
+    );
+    expect(orphan.attention).toMatchObject([{ status: "failed", failedAt: null }]);
+  });
+});

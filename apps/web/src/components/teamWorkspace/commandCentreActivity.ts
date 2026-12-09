@@ -5,10 +5,15 @@ import {
   type TeamNode,
   type TeamWorkspaceModel,
 } from "@t3tools/client-runtime/team-workspace";
+import {
+  classifyRunFailure,
+  isFailureAcknowledged,
+} from "@t3tools/client-runtime/state/run-failure";
 import type {
   TeamActivityRun,
   TeamDelegatedTask,
   TeamPerson,
+  TeamSharedThread,
   TeamThreadRef,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -17,7 +22,15 @@ import type { TeamMachine } from "../../state/teamWorkspace";
 
 export const COMMAND_CENTRE_STALL_THRESHOLD_MS = 30 * 60_000;
 
-export type ActivityStatus = "queued" | "running" | "waiting" | "done" | "failed" | "stopped";
+/** `paused` is a run a usage or rate limit stopped; it is not a failure. */
+export type ActivityStatus =
+  | "queued"
+  | "running"
+  | "waiting"
+  | "done"
+  | "failed"
+  | "paused"
+  | "stopped";
 
 function activityStatus(
   status: TeamDelegatedTask["status"] | TeamActivityRun["status"],
@@ -38,6 +51,42 @@ function activityStatus(
     default:
       return status;
   }
+}
+
+/**
+ * Reads a failed status against what the thread recorded: a usage limit is a pause, a stop is a
+ * stop, and a real failure the person already cleared (or opened) is settled. Only a failure that
+ * is still unseen stays `failed`, and only then can it be cleared (`failedAt`). With no thread to
+ * read, a failure is left as it is and cannot be cleared.
+ */
+export function settleFailure(
+  status: ActivityStatus,
+  thread: TeamSharedThread | undefined,
+  failedAt: DateTime.Utc | null | undefined,
+): {
+  readonly status: ActivityStatus;
+  readonly failedAt: string | null;
+  readonly cleared: boolean;
+} {
+  if (status !== "failed" || thread === undefined)
+    return { status, failedAt: null, cleared: false };
+  const kind = classifyRunFailure({
+    lastErrorClass: thread.lastErrorClass,
+    lastErrorCode: thread.lastErrorCode,
+    stopRequested: thread.latestRunStopRequested,
+  });
+  if (kind === "paused") return { status: "paused", failedAt: null, cleared: false };
+  if (kind === "stopped") return { status: "stopped", failedAt: null, cleared: false };
+  const failed = DateTime.formatIso(failedAt ?? thread.updatedAt);
+  if (
+    isFailureAcknowledged({
+      failedAt: failed,
+      lastVisitedAt: thread.lastVisitedAt ? DateTime.formatIso(thread.lastVisitedAt) : null,
+    })
+  ) {
+    return { status: "stopped", failedAt: null, cleared: true };
+  }
+  return { status: "failed", failedAt: failed, cleared: false };
 }
 
 function isActive(status: ActivityStatus) {
@@ -61,6 +110,10 @@ export interface CommandCentreActivityRow {
   readonly assignee: TeamPerson | null;
   readonly machine: string | null;
   readonly status: ActivityStatus;
+  /** When the still-unseen failure happened; set only on a `failed` row that can be cleared. */
+  readonly failedAt: string | null;
+  /** A failure the person already cleared: shown settled, not red. */
+  readonly cleared: boolean;
   readonly possiblyStalled: boolean;
   readonly model: TeamActivityRun["model"];
   readonly startedAt: DateTime.Utc;
@@ -84,6 +137,8 @@ export function buildCommandCentreActivity(
     attribution: TeamNode,
     row: Omit<
       CommandCentreActivityRow,
+      | "failedAt"
+      | "cleared"
       | "master"
       | "masterKey"
       | "origin"
@@ -98,17 +153,23 @@ export function buildCommandCentreActivity(
     >,
     location: { readonly ref: TeamThreadRef; readonly label: string | null },
     completedAt: DateTime.Utc | null,
-    recordedParent?: string,
+    recordedParent: string | undefined,
+    failureThread: TeamSharedThread | undefined,
+    failureAt: DateTime.Utc | null | undefined,
   ) => {
     const ancestry = teamAncestry(model, attribution.key);
     const master =
       attribution.thread.team?.master === true ? attribution : (ancestry?.master ?? null);
     const machine = machineById.get(location.ref.environmentId);
     const live = machine?.state === "connected" && !machine.stale;
+    const settled = settleFailure(row.status, failureThread, failureAt);
     const lastSeen = live ? null : (machine?.observedAt ?? row.updatedAt);
     const until = completedAt ?? lastSeen;
     rows.push({
       ...row,
+      status: settled.status,
+      failedAt: settled.failedAt,
+      cleared: settled.cleared,
       master: master?.thread.title ?? null,
       masterKey: master?.key ?? null,
       origin: master?.ref ?? ancestry?.unreachableParent?.ref ?? attribution.ref,
@@ -189,6 +250,8 @@ export function buildCommandCentreActivity(
         { ref: task.child ?? parent.ref, label: task.remoteLabel ?? parent.machineLabel },
         isActive(status) ? null : (task.completedAt ?? childRun?.completedAt ?? updatedAt),
         parent.thread.title,
+        child?.thread,
+        childRun?.completedAt ?? task.completedAt ?? updatedAt,
       );
     }
   }
@@ -215,7 +278,9 @@ export function buildCommandCentreActivity(
     if (status === null) continue;
     const delegatedOnly =
       thread.delegatedWork !== undefined && (ownStatus === null || !isActive(ownStatus));
-    if (master && (thread.archived || (!isActive(status) && status !== "failed"))) continue;
+    // A master that is only paused, stopped or already cleared is idle, so it drops off the list.
+    const settled = settleFailure(status, thread, run?.completedAt ?? thread.updatedAt).status;
+    if (master && (thread.archived || (!isActive(settled) && settled !== "failed"))) continue;
     add(
       node,
       {
@@ -233,6 +298,9 @@ export function buildCommandCentreActivity(
       },
       { ref: node.ref, label: node.machineLabel },
       isActive(status) ? null : (run?.completedAt ?? thread.updatedAt),
+      undefined,
+      thread,
+      run?.completedAt ?? thread.updatedAt,
     );
   }
 

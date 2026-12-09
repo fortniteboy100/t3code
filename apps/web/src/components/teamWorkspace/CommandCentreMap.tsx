@@ -31,8 +31,10 @@ const statusCopy = {
   waiting: msg("Needs you"),
   done: msg("Done"),
   failed: msg("Failed"),
+  paused: msg("Paused: usage limit"),
   stopped: msg("Stopped"),
 } satisfies Record<ActivityStatus | "idle", string>;
+const clearedCopy = msg("Cleared");
 
 const statusColors = {
   idle: "text-arcade-muted",
@@ -41,6 +43,7 @@ const statusColors = {
   waiting: "text-arcade-time",
   done: "text-arcade-green",
   failed: "text-arcade-failed",
+  paused: "text-arcade-time",
   stopped: "text-arcade-muted",
 } satisfies Record<keyof typeof statusCopy, string>;
 
@@ -116,7 +119,7 @@ function TaskRow({
   const m = useMessages();
   const model = row.model.executed ?? row.model.requested;
   const family = modelFamily(model);
-  const label = m(statusCopy[row.status]);
+  const label = m(row.cleared ? clearedCopy : statusCopy[row.status]);
   const offline = row.lastSeen !== null;
   const remote = row.ref.environmentId !== row.origin.environmentId;
   const recentlyUpdated = now - DateTime.toEpochMillis(row.updatedAt) <= 2 * 60_000;

@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@t3tools/contracts/settings";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
+import { isFailureAcknowledged } from "./runFailure.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -508,9 +509,8 @@ export function hasUnseenRunFailure(
 ): boolean {
   const run = thread.latestRun;
   if (run?.status !== "failed") return false;
-  if (!thread.lastVisitedAt) return true;
-  const failedAtMs = Date.parse(run.completedAt ?? run.startedAt ?? run.requestedAt ?? "");
-  const lastVisitedAtMs = Date.parse(thread.lastVisitedAt);
-  if (Number.isNaN(failedAtMs) || Number.isNaN(lastVisitedAtMs)) return true;
-  return failedAtMs > lastVisitedAtMs;
+  return !isFailureAcknowledged({
+    failedAt: run.completedAt ?? run.startedAt ?? run.requestedAt,
+    lastVisitedAt: thread.lastVisitedAt,
+  });
 }

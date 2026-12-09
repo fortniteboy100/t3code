@@ -54,6 +54,7 @@ import {
   type ActivityStatus,
   type CommandCentreActivityRow,
 } from "./commandCentreActivity";
+import { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { useOpenTeamThread } from "./teamWorkspacePresentation";
 
 type TimestampFormat = Parameters<typeof formatCompactDateTimeTimestamp>[1];
@@ -67,14 +68,17 @@ const statusCopy = {
   waiting: msg("Waiting for input"),
   done: msg("Done"),
   failed: msg("Failed"),
+  paused: msg("Paused: usage limit"),
   stopped: msg("Stopped"),
 } satisfies Record<ActivityStatus, string>;
+const clearedCopy = msg("Cleared");
 const statusStyle: Record<ActivityStatus, string> = {
   queued: "bg-muted text-muted-foreground",
   running: "bg-success/10 text-success",
   waiting: "bg-warning-surface text-warning-foreground",
   done: "bg-muted text-muted-foreground",
   failed: "bg-destructive/10 text-destructive-foreground",
+  paused: "bg-warning-surface text-warning-foreground",
   stopped: "bg-muted text-muted-foreground",
 };
 
@@ -94,11 +98,24 @@ function ActivityGroup({
   const gt = useGT();
   const m = useMessages();
   const openThread = useOpenTeamThread();
+  const clearFailedStatus = useClearFailedStatus();
   const page = useCommandCentrePagination(rows, 6);
   if (rows.length === 0) return null;
+  const failed = rows.filter((row) => row.failedAt !== null);
   return (
     <section aria-label={title} className="border-t border-border/65 px-4 pt-3 pb-1">
-      <h3 className={subheading}>{title}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className={subheading}>{title}</h3>
+        {failed.length > 0 ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => failed.forEach((row) => clearFailedStatus(row.ref, row.failedAt))}
+          >
+            {gt`Clear all failed (${{ count: failed.length }})`}
+          </Button>
+        ) : null}
+      </div>
       <ul className="mt-1 divide-y divide-border/55">
         {page.items.map((row) => {
           const requested = row.model.requested;
@@ -150,7 +167,7 @@ function ActivityGroup({
                         ? gt`Working`
                         : row.possiblyStalled
                           ? gt`Possibly stalled`
-                          : m(statusCopy[row.status])}
+                          : m(row.cleared ? clearedCopy : statusCopy[row.status])}
                   </span>
                 </span>
                 <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
@@ -190,6 +207,17 @@ function ActivityGroup({
                   ) : null}
                 </span>
               </button>
+              {row.failedAt !== null ? (
+                <div className="flex justify-end pb-2">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => clearFailedStatus(row.ref, row.failedAt)}
+                  >
+                    <T>Clear failed status</T>
+                  </Button>
+                </div>
+              ) : null}
             </li>
           );
         })}

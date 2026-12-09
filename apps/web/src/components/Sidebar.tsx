@@ -202,6 +202,7 @@ import {
   buildDraftActionMenuItems,
   buildGroupMenuItems,
   buildThreadActionMenuItems,
+  failedRunToClear,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -1004,6 +1005,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
+    clearThreadFailure,
     archiveThread,
     deleteThread,
   } = useThreadActions();
@@ -3115,6 +3117,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               isRegeneratingTitle,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
               hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+              hasFailedRun: failedRunToClear(thread) !== null,
               canShareWithGuest: appAtomRegistry.get(
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
@@ -3287,6 +3290,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "mark-unread":
             markThreadUnread(threadRef);
+            return;
+          case "clear-failure":
+            clearThreadFailure(threadRef, failedRunToClear(thread)?.failedAt ?? null);
             return;
           case "copy-path":
             if (!threadWorkspacePath) {

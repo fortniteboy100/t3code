@@ -11,7 +11,7 @@ const driverByFamily = {
 } as const;
 
 /** The provider account a model spends, or null for a model outside the three team providers. */
-export function usageDriverForModel(model: string | null): ProviderDriverKind | null {
+function usageDriverForModel(model: string | null): ProviderDriverKind | null {
   const family = modelFamily(model);
   return family === "other" ? null : driverByFamily[family];
 }

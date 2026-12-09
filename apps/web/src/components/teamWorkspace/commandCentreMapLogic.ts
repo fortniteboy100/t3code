@@ -34,8 +34,9 @@ const statusPriority: Record<ActivityStatus, number> = {
   failed: 1,
   running: 2,
   queued: 3,
-  done: 4,
-  stopped: 5,
+  paused: 4,
+  done: 5,
+  stopped: 6,
 };
 
 export function groupCommandCentreTasks(

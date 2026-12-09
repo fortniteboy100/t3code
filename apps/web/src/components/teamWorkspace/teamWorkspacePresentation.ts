@@ -5,10 +5,21 @@ import * as DateTime from "effect/DateTime";
 import type { useGT } from "gt-react";
 
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { settleFailure } from "./commandCentreActivity";
 import { formatFullTimestamp } from "../../timestampFormat";
 import { useSidebarMobile } from "../ui/sidebar";
 
 type Gt = ReturnType<typeof useGT>;
+
+/** How a failed chat reads: a pause, a stop, a failure the person cleared, or still a failure. */
+function teamFailure(thread: TeamSharedThread) {
+  return settleFailure("failed", thread, thread.activityRun?.completedAt);
+}
+
+/** When a chat's unseen failure happened, or null when it has none to clear. */
+export function teamFailedAt(thread: TeamSharedThread): string | null {
+  return thread.status === "failed" ? teamFailure(thread).failedAt : null;
+}
 
 /** A word for the chat's state, so status never rests on colour alone. */
 export function teamStatusLabel(gt: Gt, thread: TeamSharedThread): string {
@@ -31,8 +42,16 @@ export function teamStatusLabel(gt: Gt, thread: TeamSharedThread): string {
     case "interrupted":
     case "cancelled":
       return gt`Stopped`;
-    case "failed":
-      return gt`Failed`;
+    case "failed": {
+      const { status, cleared } = teamFailure(thread);
+      return status === "paused"
+        ? gt`Paused: usage limit`
+        : cleared
+          ? gt`Cleared`
+          : status === "stopped"
+            ? gt`Stopped`
+            : gt`Failed`;
+    }
     case "rolled_back":
       return gt`Rolled back`;
   }
@@ -52,7 +71,7 @@ export function teamStatusTone(thread: TeamSharedThread): TeamStatusTone {
     case "waiting":
       return "attention";
     case "failed":
-      return "problem";
+      return teamFailure(thread).status === "failed" ? "problem" : "quiet";
     default:
       return "quiet";
   }

@@ -5,6 +5,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
+import { failureClearVisitTime } from "@t3tools/client-runtime/state/run-failure";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -228,6 +229,17 @@ export async function navigateAfterThreadDeletion(navigate: () => Promise<void>)
   }
 }
 
+/**
+ * Clears a chat's failed status by recording a visit to it on the PC that hosts it, the same
+ * acknowledgement opening the chat makes. Every client then reads the failure as seen, and a new
+ * failure is later than the visit, so it shows again.
+ */
+export function useClearFailedStatus() {
+  const acknowledge = useAcknowledgeThreadWoke();
+  return (target: ScopedThreadRef, failedAt: string | null) =>
+    acknowledge(target, failureClearVisitTime(failedAt, Date.now()));
+}
+
 function useMarkThreadUnread() {
   const markThreadUnreadMutation = useAtomCommand(threadEnvironment.markUnread, {
     reportFailure: false,
@@ -349,6 +361,7 @@ export function useThreadActions() {
     threadTriagePermitted,
   );
   const markThreadUnread = useMarkThreadUnread();
+  const clearThreadFailure = useClearFailedStatus();
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
   });
@@ -1117,6 +1130,7 @@ export function useThreadActions() {
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
+    clearThreadFailure,
     setThreadAutoSettle,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({

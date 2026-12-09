@@ -21,6 +21,7 @@ import {
 import {
   OrchestrationV2AppThreadLineage,
   OrchestrationV2DelegatedFrom,
+  OrchestrationV2ProviderFailureClass,
   OrchestrationV2ShellThreadStatus,
   OrchestrationV2ThreadShell,
   OrchestrationV2Subagent,
@@ -147,6 +148,15 @@ export const TeamSharedThread = Schema.Struct({
   status: OrchestrationV2ShellThreadStatus,
   /** An approval or question waits on a person. */
   awaitingInput: Schema.Boolean,
+  /**
+   * Why the latest run failed, and what the host last recorded about when its person looked.
+   * Clients decide from these whether a failure is a pause, a stop or a real error, and whether
+   * it was already cleared. Absent from older servers: the failure then reads as a plain one.
+   */
+  lastErrorClass: Schema.optional(Schema.NullOr(OrchestrationV2ProviderFailureClass)),
+  lastErrorCode: Schema.optional(Schema.NullOr(Schema.String)),
+  latestRunStopRequested: Schema.optional(Schema.Boolean),
+  lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lineage: OrchestrationV2AppThreadLineage,
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   /** A provider's own subagent: readable, but it takes no messages. Its parent does. */
