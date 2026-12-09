@@ -2953,3 +2953,46 @@ code {
     animation-play-state: paused;
   }
 }
+
+/* Usage bars (team usage widget, Command centre, composer strip). A bar whose account is in use
+   glows, and a soft highlight slides along its filled part: transform and opacity only, no
+   per-frame JS. --usage-glow and --usage-shimmer scale with how many tasks run on the account.
+   Reduced motion keeps the brighter, glowing bar without the slide. */
+.usage-bar[data-live] .usage-bar-fill {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 var(--usage-glow, 5px) var(--usage-color);
+  filter: brightness(var(--usage-live-brightness, 1)) saturate(1.1);
+}
+
+.usage-bar[data-live] .usage-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.7) 50%, transparent);
+  transform: translateX(-100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .usage-bar[data-live] .usage-bar-fill::after {
+    animation: usage-bar-shimmer var(--usage-shimmer, 2.5s) ease-in-out infinite;
+  }
+
+  @keyframes usage-bar-shimmer {
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/* Base lightness of usage bar colours (usageSeverityColor): darker on light themes, lighter on dark
+   ones, so a bar keeps its contrast against the track in both. */
+:root {
+  --usage-lightness: 0.6;
+  --usage-live-brightness: 1;
+}
+
+:root.dark {
+  --usage-lightness: 0.74;
+  --usage-live-brightness: 1.2;
+}

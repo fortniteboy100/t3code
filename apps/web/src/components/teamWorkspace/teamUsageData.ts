@@ -21,6 +21,8 @@ import {
   useTeamWorkspace,
   type TeamMachine,
 } from "../../state/teamWorkspace";
+import { buildCommandCentreActivity } from "./commandCentreActivity";
+import { countUsageInUse, countUsageInUseByMaster, usageInUseKey } from "./teamUsageInUse";
 import {
   forecastUsage,
   recordUsageSample,
@@ -113,6 +115,12 @@ export interface TeamUsageProviderView {
 
 export interface TeamUsageData {
   readonly now: number;
+  /** Who owns each PC: the person whose account its chats and tasks spend. */
+  readonly ownerByEnvironment: ReadonlyMap<string, { readonly id: string; readonly name: string }>;
+  /** Thread keys of the chats marked as masters. */
+  readonly masters: ReadonlySet<string>;
+  /** What each master's subtree spends right now: master thread key -> usageInUseKey -> count. */
+  readonly inUseByMaster: ReadonlyMap<string, ReadonlyMap<string, number>>;
   readonly providers: readonly TeamUsageProviderView[];
 }
 
@@ -170,7 +178,7 @@ export function useTeamUsageData(): TeamUsageData | null {
       : noProfile,
   );
   const hasTeam = profile !== null && Option.getOrNull(AsyncResult.value(profile))?.profile != null;
-  const workspace = useTeamWorkspace(false, hasTeam);
+  const workspace = useTeamWorkspace(true, hasTeam);
   const teamId = workspace.home?.teamId;
   const machines = personMachines(workspace.machines);
   const results = useAtomValue(
@@ -179,6 +187,8 @@ export function useTeamUsageData(): TeamUsageData | null {
       : usageByTeam(teamId)(environmentIdsKey(machines.map((machine) => machine.environmentId))),
   );
   const cache = useUsageCache(teamId, machines, results);
+  const { rows } = buildCommandCentreActivity(workspace.model, workspace.machines, 0);
+  const inUse = countUsageInUse(rows, workspace.machines);
   const now = Date.parse(useNowMinute() + "Z");
   if (teamId === undefined) return null;
 
@@ -202,13 +212,26 @@ export function useTeamUsageData(): TeamUsageData | null {
   }
   return {
     now,
+    masters: new Set(
+      [...workspace.model.byKey.values()]
+        .filter((node) => node.thread.team?.master === true)
+        .map((node) => node.key),
+    ),
+    inUseByMaster: countUsageInUseByMaster(rows, workspace.machines),
+    ownerByEnvironment: new Map(
+      workspace.machines.flatMap((machine) =>
+        machine.operator ? [[machine.environmentId, machine.operator] as const] : [],
+      ),
+    ),
     providers: [...drivers].map((driver) => ({
       driver,
       people: accounts.map(({ machine, cached, unavailable, providers }) => {
         const provider = providers.get(driver);
+        const id = machine.operator?.id ?? machine.environmentId;
         return {
-          id: machine.operator?.id ?? machine.environmentId,
+          id,
           name: machine.operator?.name ?? machine.label,
+          inUse: inUse.get(usageInUseKey(id, driver)) ?? 0,
           windows: {
             session: buildWindow(
               provider?.session ?? null,

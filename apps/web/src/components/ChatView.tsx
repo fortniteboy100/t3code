@@ -327,6 +327,7 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
+import { teamThreadKey } from "@t3tools/client-runtime/team-workspace";
 import { ChatUsageIndicator } from "./chat/ChatUsageIndicator";
 import {
   buildComposerPromptHistoryEntries,
@@ -4536,7 +4537,14 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded || rightPanelMaximized ? null : <ChatUsageIndicator />}
+        {embedded || rightPanelMaximized ? null : (
+          <ChatUsageIndicator
+            driver={selectedProvider}
+            environmentId={providerEnvironmentId ?? environmentId}
+            threadKey={activeThreadRef ? teamThreadKey(activeThreadRef) : null}
+            running={activeRuntime?.status === "running"}
+          />
+        )}
         {embedded ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}

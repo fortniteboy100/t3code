@@ -17,7 +17,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { useTeamWorkspace } from "../../state/teamWorkspace";
+import { useTeamWorkspace, type TeamMachine } from "../../state/teamWorkspace";
 import { formatCompactDateTimeTimestamp, formatElapsedDurationLabel } from "../../timestampFormat";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { SidebarInset } from "../ui/sidebar";
@@ -29,6 +29,8 @@ import { COMMAND_CENTRE_TIMELINE_PAGE_SIZE, CommandCentreTimeline } from "./Comm
 import { buildTimeline } from "./commandCentreTimelineLogic";
 import { useCommandCentreMute } from "./useCommandCentreAttention";
 import { TeamUsageSummary } from "./TeamUsage";
+import { rowSpendsUsage, usageOwnerForRow } from "./teamUsageInUse";
+import { providerName } from "./teamUsageParts";
 import {
   buildCommandCentreActivity,
   type ActivityStatus,
@@ -61,11 +63,13 @@ const statusStyle: Record<ActivityStatus, string> = {
 function ActivityGroup({
   title,
   rows,
+  machines,
   timestampFormat,
   now,
 }: {
   title: string;
   rows: readonly CommandCentreActivityRow[];
+  machines: readonly TeamMachine[];
   timestampFormat: TimestampFormat;
   now: number;
 }) {
@@ -95,6 +99,8 @@ function ActivityGroup({
             ? formatCompactDateTimeTimestamp(lastSeenIso, timestampFormat, now)
             : null;
           const title = row.title ?? gt`Delegated task`;
+          const spender =
+            row.lastSeen === null && rowSpendsUsage(row) ? usageOwnerForRow(row, machines) : null;
           return (
             <li key={row.key}>
               <button
@@ -134,6 +140,11 @@ function ActivityGroup({
                   <span aria-hidden>·</span>
                   <span className="tabular-nums">{elapsed}</span>
                   {row.possiblyStalled ? <span>{m(statusCopy[row.status])}</span> : null}
+                  {spender ? (
+                    <span className="font-medium">
+                      {gt`uses ${{ person: spender.personName }} · ${{ provider: providerName(spender.driver) }}`}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
                   {row.kind === "master" ? (
@@ -263,18 +274,21 @@ export function CommandCentrePage() {
             <ActivityGroup
               title={gt`Needs attention`}
               rows={attention}
+              machines={team.machines}
               timestampFormat={timestampFormat}
               now={now}
             />
             <ActivityGroup
               title={gt`Running now`}
               rows={running}
+              machines={team.machines}
               timestampFormat={timestampFormat}
               now={now}
             />
             <ActivityGroup
               title={gt`Recent`}
               rows={recent}
+              machines={team.machines}
               timestampFormat={timestampFormat}
               now={now}
             />

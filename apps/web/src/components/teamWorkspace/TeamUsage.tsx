@@ -1,6 +1,6 @@
-import { PROVIDER_DISPLAY_NAMES, type ProviderDriverKind } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { GaugeIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 
@@ -10,10 +10,10 @@ import { cn } from "../../lib/utils";
 import { formatCompactDateTimeTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { barColor } from "../usage/usageProviders";
 import { UsageOrb } from "../usage/UsageOrb";
 import {
   mostUsageHeadroom,
+  personUsedPercent,
   TEAM_USAGE_WINDOWS,
   usageHandoffHint,
   type PersonUsageView,
@@ -27,19 +27,12 @@ import {
   useTeamUsageData,
   type TeamUsageProviderView,
 } from "./teamUsageData";
+import { usageSeverityColor } from "./usageSeverity";
+import { InUseBadge, InUseDot, providerColor, providerName, UsageBar } from "./teamUsageParts";
 
 type TimestampFormat = Parameters<typeof formatCompactDateTimeTimestamp>[1];
 
 const OPEN_STORAGE_KEY = "t3code:team-workspace:usage-widget-open";
-
-function providerName(driver: ProviderDriverKind) {
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- Product name.
-  return driver === "gemini" ? "Gemini" : (PROVIDER_DISPLAY_NAMES[driver] ?? driver);
-}
-
-function providerColor(driver: ProviderDriverKind) {
-  return driver === "gemini" ? "var(--color-blue-500)" : barColor(driver);
-}
 
 function Forecast({
   forecast,
@@ -64,20 +57,23 @@ function UsageWindow({
   kind,
   window,
   moreHeadroom = false,
-  color,
+  driver,
   timestampFormat,
   now,
   compact = false,
   tooltip = false,
+  live = 0,
 }: {
   readonly kind: TeamUsageWindowKind;
   readonly window: UsageWindowView;
   readonly moreHeadroom?: boolean;
-  readonly color: string;
+  readonly driver: ProviderDriverKind;
   readonly timestampFormat: TimestampFormat;
   readonly now: number;
   readonly compact?: boolean;
   readonly tooltip?: boolean;
+  /** Tasks and chats spending this account right now. */
+  readonly live?: number;
 }) {
   const gt = useGT();
   const label = kind === "session" ? gt`5-hour` : gt`Weekly`;
@@ -106,12 +102,7 @@ function UsageWindow({
         </span>
       </div>
       {!tooltip ? (
-        <div aria-hidden className="my-1 h-1 overflow-hidden rounded-full bg-muted">
-          <div
-            className={cn("h-full rounded-full", stale && "opacity-45")}
-            style={{ width: `${used}%`, backgroundColor: color }}
-          />
-        </div>
+        <UsageBar used={used} driver={driver} stale={stale} live={live} className="my-1" />
       ) : null}
       {stale ? <div className="font-medium text-warning">{gt`Stale reading`}</div> : null}
       {moreHeadroom ? (
@@ -170,17 +161,26 @@ function AccountTooltip({
   readonly now: number;
   readonly hint?: boolean;
 }) {
+  const gt = useGT();
+  const inUse = person.inUse ?? 0;
+  const color = providerColor(provider.driver);
   return (
     <div className="grid min-w-44 gap-2 py-1">
       <strong className="text-xs font-semibold">
         {person.name} · {providerName(provider.driver)}
       </strong>
+      {inUse > 0 ? (
+        <span className="flex items-center gap-1.5 text-2xs font-medium">
+          <InUseDot color={color} />
+          {gt`${plural({ count: inUse }, { one: part`In use: ${{ count: inUse }} task`, other: part`In use: ${{ count: inUse }} tasks` })}`}
+        </span>
+      ) : null}
       {TEAM_USAGE_WINDOWS.map((kind) => (
         <UsageWindow
           key={kind}
           kind={kind}
           window={person.windows[kind]}
-          color={providerColor(provider.driver)}
+          driver={provider.driver}
           timestampFormat={timestampFormat}
           now={now}
           tooltip
@@ -243,17 +243,21 @@ export function TeamUsageSummary({ compact = false }: { readonly compact?: boole
                     />
                   }
                 >
-                  <h4 className="min-w-0 wrap-anywhere text-xs font-semibold">{person.name}</h4>
+                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1.5">
+                    <h4 className="min-w-0 wrap-anywhere text-xs font-semibold">{person.name}</h4>
+                    <InUseBadge count={person.inUse ?? 0} color={color} />
+                  </div>
                   {TEAM_USAGE_WINDOWS.map((kind) => (
                     <UsageWindow
                       key={kind}
                       kind={kind}
                       window={person.windows[kind]}
                       moreHeadroom={headroom[kind] === person.id}
-                      color={color}
+                      driver={driver}
                       timestampFormat={timestampFormat}
                       now={team.now}
                       compact={compact}
+                      live={person.inUse ?? 0}
                     />
                   ))}
                 </SharedTooltipTrigger>
@@ -334,14 +338,9 @@ export function TeamUsageWidget({ modal = false }: { readonly modal?: boolean })
               >
                 {provider.people.map((person) => {
                   const label = gt`Usage for ${{ person: person.name }}, ${{ provider: providerName(provider.driver) }}`;
-                  const windows = TEAM_USAGE_WINDOWS.map((kind) => person.windows[kind]);
-                  const available = windows.filter((window) => window.reading !== null);
-                  const current = available.filter((window) => !window.stale);
-                  const shown = current.length ? current : available;
-                  const used = Math.max(
-                    0,
-                    ...shown.map((window) => window.reading?.usedPercent ?? 0),
-                  );
+                  const { used, stale } = personUsedPercent(person);
+                  const inUse = person.inUse ?? 0;
+                  const color = providerColor(provider.driver);
                   return (
                     <SharedTooltipTrigger
                       key={person.id}
@@ -367,8 +366,19 @@ export function TeamUsageWidget({ modal = false }: { readonly modal?: boolean })
                         />
                       }
                     >
-                      <span className={cn(current.length === 0 && "opacity-55")}>
-                        <UsageOrb used={used} color={providerColor(provider.driver)}>
+                      <span className={cn("relative", (stale || used === null) && "opacity-55")}>
+                        {inUse > 0 ? (
+                          <span
+                            aria-hidden
+                            className="absolute -inset-0.5 rounded-full border-2 motion-safe:animate-pulse"
+                            style={{ borderColor: color, boxShadow: `0 0 6px ${color}` }}
+                          />
+                        ) : null}
+                        <UsageOrb
+                          used={used ?? 0}
+                          color={color}
+                          fill={usageSeverityColor(used ?? 0, provider.driver)}
+                        >
                           {Array.from(person.name)[0]?.toLocaleUpperCase()}
                         </UsageOrb>
                       </span>

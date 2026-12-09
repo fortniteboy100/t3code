@@ -83,6 +83,8 @@ export interface UsageWindowView {
 export interface PersonUsageView {
   readonly id: string;
   readonly name: string;
+  /** Tasks and chats spending this account right now (see teamUsageInUse). */
+  readonly inUse?: number;
   readonly windows: Readonly<Record<TeamUsageWindowKind, UsageWindowView>>;
 }
 
@@ -152,4 +154,19 @@ export function usageHandoffHint(people: readonly PersonUsageView[]) {
     if (alternative) return { risk, alternative };
   }
   return null;
+}
+
+/** The most constrained window's percent, from current readings when there are any. */
+export function personUsedPercent(person: PersonUsageView) {
+  const available = TEAM_USAGE_WINDOWS.map((kind) => person.windows[kind]).filter(
+    (window) => window.reading !== null,
+  );
+  const current = available.filter((window) => !window.stale);
+  const shown = current.length ? current : available;
+  return {
+    used: shown.length
+      ? Math.max(...shown.map((window) => window.reading?.usedPercent ?? 0))
+      : null,
+    stale: current.length === 0 && available.length > 0,
+  };
 }
