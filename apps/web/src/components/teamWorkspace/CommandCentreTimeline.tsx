@@ -1,11 +1,13 @@
 import type { TeamThreadRef } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
 import { formatCompactDateTimeTimestamp, formatShortTimestamp } from "../../timestampFormat";
 import { CommandCentrePager, useCommandCentrePagination } from "./CommandCentrePager";
 import { modelColors } from "./commandCentreMapLogic";
 import { HOUR, type buildTimeline } from "./commandCentreTimelineLogic";
+import { failureContextMenuProps } from "./failureContextMenu";
 
 export const COMMAND_CENTRE_TIMELINE_PAGE_SIZE = 12;
 
@@ -74,16 +76,32 @@ function TimelineLane({
 }) {
   const gt = useGT();
   const format = usePrimarySettings((settings) => settings.timestampFormat);
+  const m = useMessages();
+  const clearFailedStatus = useClearFailedStatus();
+  const failedBar = lane.bars.findLast(({ failure }) => failure !== undefined);
+  const menu = failureContextMenuProps(
+    failedBar?.failure ? { ref: failedBar.ref, failedAt: failedBar.failure.failedAt } : null,
+    clearFailedStatus,
+  );
+  const failedLabel = m(msg("Failed"));
   return (
     <>
       <button
         type="button"
         className="truncate py-1 text-start hover:text-white hover:underline"
+        aria-description={failedBar ? failedLabel : undefined}
         onClick={() => onOpen(lane.ref)}
+        {...menu}
       >
         {title}
       </button>
       <div
+        onContextMenu={
+          menu &&
+          ((event) => {
+            if (event.target === event.currentTarget) void menu.onContextMenu(event);
+          })
+        }
         className="relative border-y border-dotted border-arcade-grid border-e-2 border-e-arcade-yellow"
         style={{
           minHeight: Math.max(24, lane.tracks * 8 + 4),
@@ -105,13 +123,18 @@ function TimelineLane({
               key={bar.key}
               type="button"
               aria-label={label}
+              aria-description={bar.failure ? failedLabel : undefined}
+              {...failureContextMenuProps(
+                bar.failure ? { ref: bar.ref, failedAt: bar.failure.failedAt } : null,
+                clearFailedStatus,
+              )}
               onClick={() => onOpen(bar.ref)}
               className="absolute h-1.5 min-w-[3px] -translate-x-px hover:z-10 hover:outline-1 hover:outline-white focus-visible:z-10 focus-visible:outline-1 focus-visible:outline-white"
               style={{
                 left: `${bar.left}%`,
                 width: `${bar.width}%`,
                 top: `calc(50% + ${bar.track * 8 - lane.tracks * 4 + 1}px)`,
-                background: modelColors[bar.family],
+                background: bar.failure ? "var(--color-arcade-failed)" : modelColors[bar.family],
               }}
             />
           );

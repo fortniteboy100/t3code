@@ -1,0 +1,164 @@
+﻿import { buildTeamWorkspace } from "@t3tools/client-runtime/team-workspace";
+import {
+  EnvironmentId,
+  NodeId,
+  ProjectId,
+  ThreadId,
+  type TeamDelegatedTask,
+  type TeamSharedThread,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { render } from "../../../test/render";
+import { dismissContextMenu } from "../../contextMenuFallback";
+import { useClearFailedStatus } from "../../hooks/useThreadActions";
+import type { TeamMachine } from "../../state/teamWorkspace";
+import { buildCommandCentreActivity } from "./commandCentreActivity";
+import { CommandCentreMap } from "./CommandCentreMap";
+import { CommandCentreTimeline } from "./CommandCentreTimeline";
+import { buildTimeline } from "./commandCentreTimelineLogic";
+
+vi.mock("../../hooks/useThreadActions", () => ({ useClearFailedStatus: vi.fn() }));
+
+const now = Date.parse("2026-12-09T05:00:00Z");
+const startedAt = DateTime.makeUnsafe(now - 120_000);
+const completedAt = DateTime.makeUnsafe(now - 60_000);
+const environmentId = EnvironmentId.make("test-pc");
+const machine: TeamMachine = {
+  environmentId,
+  label: "Test PC",
+  operator: null,
+  state: "offline",
+  canOperate: false,
+  canManage: false,
+  isHome: true,
+  stale: true,
+};
+const modelSelection = { requested: "sonnet", executed: null };
+const master = { environmentId, threadId: ThreadId.make("master") };
+const childRef = (name: string) => ({ environmentId, threadId: ThreadId.make(name) });
+
+function thread(title: string, patch: Partial<TeamSharedThread> = {}): TeamSharedThread {
+  const { threadId } = childRef(title);
+  return {
+    threadId,
+    projectId: ProjectId.make("test-project"),
+    title,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+    createdAt: startedAt,
+    updatedAt: completedAt,
+    archived: false,
+    status: "failed",
+    awaitingInput: false,
+    providerNative: false,
+    visibility: "shared",
+    team: null,
+    ...patch,
+  };
+}
+
+function task(title: string, hasChild = true): TeamDelegatedTask {
+  return {
+    id: NodeId.make(title),
+    title,
+    child: hasChild ? childRef(title) : null,
+    remoteLabel: null,
+    model: modelSelection,
+    status: "failed",
+    startedAt,
+    completedAt,
+    updatedAt: completedAt,
+  };
+}
+
+it("clears a failed agent card by right-click or keyboard and distinguishes unavailable failures", async () => {
+  const clear = vi.fn();
+  vi.mocked(useClearFailedStatus).mockReturnValue(clear);
+  using _menu = { [Symbol.dispose]: dismissContextMenu };
+  const model = buildTeamWorkspace({
+    me: null,
+    listings: [
+      {
+        environmentId,
+        machineLabel: machine.label,
+        profile: null,
+        threads: [
+          thread("master", {
+            activityRun: { status: "failed", model: modelSelection, startedAt, completedAt },
+            team: {
+              owner: null,
+              assignee: null,
+              shared: true,
+              master: true,
+              masterOrder: 0,
+              associatedParent: null,
+              updatedAt: completedAt,
+            },
+            tasks: [
+              task("Error"),
+              task("No chat", false),
+              task("Limited"),
+              task("Stopped"),
+              task("Seen"),
+            ],
+          }),
+          thread("Error"),
+          thread("Limited", { lastErrorClass: "usage_limit" }),
+          thread("Stopped", { latestRunStopRequested: true }),
+          thread("Seen", { lastVisitedAt: DateTime.makeUnsafe(now) }),
+        ],
+      },
+    ],
+  });
+  const machines = [machine];
+  const { rows } = buildCommandCentreActivity(model, machines, now);
+  await using screen = await render(
+    <>
+      <CommandCentreMap
+        model={model}
+        machines={machines}
+        rows={rows}
+        count={0}
+        now={now}
+        onOpen={vi.fn()}
+      />
+      <CommandCentreTimeline lanes={buildTimeline(model, rows, now)} now={now} onOpen={vi.fn()} />
+    </>,
+  );
+  const map = screen.getByRole("region", { name: "Agent map" });
+  const timeline = screen.getByRole("region", { name: "Agent timeline" });
+  const failedCard = map.getByRole("button", { name: /Failed.*Error/ });
+  const item = page.getByRole("menuitem", { name: "Clear failed status", exact: true });
+  await failedCard.click({ button: "right" });
+  await item.click();
+  expect(clear).toHaveBeenLastCalledWith(childRef("Error"), DateTime.formatIso(completedAt));
+
+  await failedCard.click();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await expect.element(item).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(clear).toHaveBeenCalledTimes(2);
+
+  for (const button of [
+    map.getByRole("button", { name: /master.*Failed/ }),
+    timeline.getByRole("button", { name: "master", exact: true }),
+    timeline.getByRole("button", { name: /master.*sonnet/ }),
+  ]) {
+    await button.click({ button: "right" });
+    await item.click();
+    expect(clear).toHaveBeenLastCalledWith(master, DateTime.formatIso(completedAt));
+  }
+
+  await map.getByRole("button", { name: /Failed.*No chat/ }).click({ button: "right" });
+  await expect
+    .element(page.getByRole("menuitem", { name: /No chat available to clear/ }))
+    .toBeDisabled();
+  dismissContextMenu();
+
+  for (const label of [/Paused.*Limited/, /Stopped.*Stopped/, /Cleared.*Seen/]) {
+    await map.getByRole("button", { name: label }).click({ button: "right" });
+    await expect.element(item).not.toBeInTheDocument();
+  }
+});

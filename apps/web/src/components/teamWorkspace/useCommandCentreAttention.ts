@@ -1,14 +1,16 @@
-import * as Schema from "effect/Schema";
-import { useEffect, useRef } from "react";
 import type { TeamThreadRef } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
+import { useEffect, useRef } from "react";
 
+import { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { m } from "../../i18n/messages";
 import type { TeamMachine } from "../../state/teamWorkspace";
 import { toastManager } from "../ui/toast";
-import { msg } from "gt-react";
 import type { CommandCentreActivityRow } from "./commandCentreActivity";
 import { collectAttention } from "./commandCentreAttention";
+import { failureContextMenuProps } from "./failureContextMenu";
 
 const muteKey = "t3code:command-centre:muted";
 
@@ -37,6 +39,7 @@ export function useCommandCentreAttention(
   openThread: (ref: TeamThreadRef) => void,
 ) {
   const [muted] = useCommandCentreMute();
+  const clearFailedStatus = useClearFailedStatus();
   const attention = useRef({ observed: new Set<string>(), seen: new Set<string>() } as ReturnType<
     typeof collectAttention
   >);
@@ -73,6 +76,12 @@ export function useCommandCentreAttention(
         type: failed ? "error" : "warning",
         title: m(failed ? msg("Task failed") : msg("Task needs you")),
         description: row.title ?? m(msg("Delegated task")),
+        data: {
+          contextMenu: failureContextMenuProps(failed ? row : null, (ref, failedAt) => {
+            clearFailedStatus(ref, failedAt);
+            toastManager.close(id);
+          }),
+        },
         actionProps: {
           children: m(msg("Open thread")),
           onClick: () => {
@@ -83,5 +92,5 @@ export function useCommandCentreAttention(
       });
     }
     if (next.alerts.length && !muted && audio.current?.state === "running") playBlip(audio.current);
-  }, [online, rows, muted, openThread]);
+  }, [online, rows, muted, openThread, clearFailedStatus]);
 }

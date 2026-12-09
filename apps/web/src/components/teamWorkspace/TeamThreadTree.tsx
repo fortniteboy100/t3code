@@ -9,14 +9,15 @@ import {
 } from "lucide-react";
 import { useGT } from "gt-react";
 
+import { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
+import { failureContextMenuProps } from "./failureContextMenu";
 import {
   teamFailedAt,
   teamStatusLabel,
   teamStatusTone,
   type TeamStatusTone,
 } from "./teamWorkspacePresentation";
-import { useClearFailedStatus } from "../../hooks/useThreadActions";
 
 const toneIcon: Record<TeamStatusTone, typeof CircleIcon> = {
   active: CircleDotIcon,
@@ -80,6 +81,12 @@ export function TeamThreadTreeRow({
         className={cn(
           "group/team-row flex min-w-0 items-start gap-0.5 rounded-md pr-1",
           active ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
+        )}
+        {...failureContextMenuProps(
+          failedAt !== null && teamStatusTone(node.thread) === "problem"
+            ? { ref: node.ref, failedAt }
+            : null,
+          clearFailedStatus,
         )}
         style={{ paddingLeft: `${depth * 0.75}rem` }}
       >

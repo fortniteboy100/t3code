@@ -44,6 +44,7 @@ export type ThreadToastData = {
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
   hideCopyButton?: boolean;
+  contextMenu?: Pick<Toast.Root.Props, "onContextMenu" | "onKeyDown"> | undefined;
   additionalActions?: ReadonlyArray<{
     id: string;
     props: ComponentPropsWithoutRef<"button">;
@@ -673,7 +674,15 @@ function Toasts({ position }: { position: ToastPosition }) {
               )}
               data-position={position}
               key={toast.id}
-              onKeyDown={toast.transitionStatus === "ending" ? undefined : consumeToastEscape}
+              onContextMenu={toast.data?.contextMenu?.onContextMenu}
+              onKeyDown={
+                toast.transitionStatus === "ending"
+                  ? undefined
+                  : (event) => {
+                      toast.data?.contextMenu?.onKeyDown?.(event);
+                      if (!event.defaultPrevented) consumeToastEscape(event);
+                    }
+              }
               style={
                 {
                   "--toast-index": visibleIndex,

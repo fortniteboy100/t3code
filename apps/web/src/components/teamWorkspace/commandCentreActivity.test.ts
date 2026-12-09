@@ -16,6 +16,7 @@ import {
   COMMAND_CENTRE_STALL_THRESHOLD_MS,
 } from "./commandCentreActivity";
 import { groupCommandCentreTasks } from "./commandCentreMapLogic";
+import { buildTimeline } from "./commandCentreTimelineLogic";
 
 const now = Date.parse("2026-12-09T05:00:00Z");
 const at = (minutes: number) => DateTime.makeUnsafe(now - minutes * 60_000);
@@ -342,17 +343,40 @@ describe("Command centre failed runs", () => {
       startedAt: at(40),
       completedAt: failedAt,
     } as const;
-    const master = (patch: Partial<TeamSharedThread> = {}) =>
-      buildCommandCentreActivity(
-        team([
-          thread(masterId, { status: "failed", team: masterMeta, activityRun: run, ...patch }),
-        ]),
-        [matthewMachine, georgeMachine],
-        now,
-      );
-    expect(master().attention).toMatchObject([{ kind: "master", status: "failed" }]);
-    expect(master({ lastVisitedAt: at(1) }).rows).toEqual([]);
-    expect(master({ lastErrorClass: "usage_limit" }).rows).toEqual([]);
+    const earlierRun = {
+      ...run,
+      runId: RunId.make("earlier-master-run"),
+      startedAt: at(80),
+      completedAt: at(60),
+    };
+    const master = (patch: Partial<TeamSharedThread> = {}) => {
+      const model = team([
+        thread(masterId, {
+          status: "failed",
+          team: masterMeta,
+          activityRun: run,
+          activityHistory: [run, earlierRun],
+          ...patch,
+        }),
+      ]);
+      const activity = buildCommandCentreActivity(model, [matthewMachine, georgeMachine], now);
+      return { ...activity, lanes: buildTimeline(model, activity.rows, now) };
+    };
+    const failed = master();
+    expect(failed.attention).toMatchObject([{ kind: "master", status: "failed" }]);
+    expect(failed.lanes[0]?.bars.map((bar) => bar.failure)).toEqual([
+      undefined,
+      { failedAt: DateTime.formatIso(failedAt) },
+    ]);
+    for (const patch of [
+      { lastVisitedAt: at(1) },
+      { lastErrorClass: "usage_limit" },
+      { latestRunStopRequested: true },
+    ] satisfies Partial<TeamSharedThread>[]) {
+      const settled = master(patch);
+      expect(settled.rows).toEqual([]);
+      expect(settled.lanes[0]?.bars.map((bar) => bar.failure)).toEqual([undefined, undefined]);
+    }
     // A task whose chat is not listed cannot be cleared: there is nowhere to record it.
     const orphan = buildCommandCentreActivity(
       team([

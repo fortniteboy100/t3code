@@ -9,6 +9,7 @@ import { ArrowRightLeftIcon } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import type { TeamMachine } from "../../state/teamWorkspace";
@@ -23,6 +24,7 @@ import {
 } from "./commandCentreMapLogic";
 import { CommandCentrePager, useCommandCentrePagination } from "./CommandCentrePager";
 import { childPixels, masterPixels, pixelText } from "./commandCentrePixels";
+import { failureContextMenuProps } from "./failureContextMenu";
 
 const statusCopy = {
   idle: msg("Idle"),
@@ -117,6 +119,7 @@ function TaskRow({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const clearFailedStatus = useClearFailedStatus();
   const model = row.model.executed ?? row.model.requested;
   const family = modelFamily(model);
   const label = m(row.cleared ? clearedCopy : statusCopy[row.status]);
@@ -131,7 +134,10 @@ function TaskRow({
     m,
   );
   return (
-    <li className="flex min-w-0">
+    <li
+      className="flex min-w-0"
+      {...failureContextMenuProps(row.status === "failed" ? row : null, clearFailedStatus)}
+    >
       <Tooltip>
         <TooltipTrigger
           render={
@@ -197,6 +203,7 @@ function MasterGroup({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const clearFailedStatus = useClearFailedStatus();
   const { node, activity, tasks } = group;
   const titleId = useId();
   const status = activity?.status ?? "idle";
@@ -204,7 +211,12 @@ function MasterGroup({
   const page = useCommandCentrePagination(tasks, 6);
   return (
     <article aria-labelledby={titleId}>
-      <h4>
+      <h4
+        {...failureContextMenuProps(
+          activity?.status === "failed" ? activity : null,
+          clearFailedStatus,
+        )}
+      >
         <button
           type="button"
           onClick={() => onOpen(node.ref)}

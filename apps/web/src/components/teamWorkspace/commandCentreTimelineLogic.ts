@@ -1,11 +1,11 @@
 import type { TeamWorkspaceModel } from "@t3tools/client-runtime/team-workspace";
 import type { TeamThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import type { CommandCentreActivityRow } from "./commandCentreActivity";
+import { settleFailure, type CommandCentreActivityRow } from "./commandCentreActivity";
 import { modelFamily } from "./commandCentreMapLogic";
 
 export const HOUR = 3_600_000;
-export const TIMELINE_WINDOW = 6 * HOUR;
+const TIMELINE_WINDOW = 6 * HOUR;
 
 type Run = {
   readonly key: string;
@@ -15,6 +15,7 @@ type Run = {
   readonly model: string | null;
   readonly start: number;
   readonly end: number;
+  readonly failure?: { readonly failedAt: string | null };
 };
 
 export function bucketTimeline(runs: Iterable<Run>, now: number) {
@@ -67,8 +68,25 @@ export function buildTimeline(
 ) {
   const runs = new Map<string, Run>();
   for (const node of model.byKey.values()) {
-    for (const run of node.thread.activityHistory ?? []) {
-      const key = JSON.stringify([node.key, run.runId]);
+    const { thread } = node;
+    const history = thread.activityHistory ?? [];
+    const latestRun = thread.activityRun ?? history[0];
+    const matchesLatest = (run: (typeof history)[number]) =>
+      latestRun !== undefined &&
+      (latestRun.runId !== undefined
+        ? run.runId === latestRun.runId
+        : run.runId === undefined && DateTime.Equivalence(run.startedAt, latestRun.startedAt));
+    const recordedRuns =
+      latestRun?.status === "failed" && !history.some(matchesLatest)
+        ? [...history, latestRun]
+        : history;
+    for (const run of recordedRuns) {
+      const key = JSON.stringify([node.key, run.runId ?? DateTime.toEpochMillis(run.startedAt)]);
+      // Only the latest run has the error and stop metadata needed to classify failures.
+      const failure =
+        run.status === "failed" && thread.status === "failed" && matchesLatest(run)
+          ? settleFailure(run.status, thread, run.completedAt)
+          : null;
       const start = DateTime.toEpochMillis(run.startedAt);
       runs.set(key, {
         key,
@@ -78,20 +96,23 @@ export function buildTimeline(
         model: run.model.executed ?? run.model.requested,
         start,
         end: run.completedAt ? DateTime.toEpochMillis(run.completedAt) : now,
+        ...(failure?.status === "failed" ? { failure: { failedAt: failure.failedAt } } : {}),
       });
     }
   }
   for (const row of rows) {
     if (row.delegatedOnly) continue;
-    const key = row.runId ? JSON.stringify([row.agentKey, row.runId]) : row.key;
+    const start = DateTime.toEpochMillis(row.startedAt);
+    const key = JSON.stringify([row.agentKey, row.runId ?? start]);
     runs.set(key, {
       key,
       agent: row.agentKey,
       title: row.title,
       ref: row.ref,
       model: row.model.executed ?? row.model.requested,
-      start: DateTime.toEpochMillis(row.startedAt),
+      start,
       end: row.completedAt || row.lastSeen ? row.elapsedUntil : now,
+      ...(row.status === "failed" ? { failure: { failedAt: row.failedAt } } : {}),
     });
   }
   return bucketTimeline(runs.values(), now);

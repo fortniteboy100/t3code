@@ -55,6 +55,7 @@ import {
   type CommandCentreActivityRow,
 } from "./commandCentreActivity";
 import { useClearFailedStatus } from "../../hooks/useThreadActions";
+import { failureContextMenuProps } from "./failureContextMenu";
 import { useOpenTeamThread } from "./teamWorkspacePresentation";
 
 type TimestampFormat = Parameters<typeof formatCompactDateTimeTimestamp>[1];
@@ -137,7 +138,10 @@ function ActivityGroup({
           const spender =
             row.lastSeen === null && rowSpendsUsage(row) ? usageOwnerForRow(row, machines) : null;
           return (
-            <li key={row.key}>
+            <li
+              key={row.key}
+              {...failureContextMenuProps(row.status === "failed" ? row : null, clearFailedStatus)}
+            >
               <button
                 type="button"
                 onClick={() => openThread(row.ref)}
