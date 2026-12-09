@@ -43,6 +43,18 @@ describe("classifyRunFailure", () => {
     expect(classifyRunFailure({ stopRequested: false })).toBe("failed");
   });
 
+  it("reads a /compact the limit stopped as a pause, and any other failed compaction as a failure", () => {
+    // The adapter records a limited /compact as class usage_limit with code compaction_failed.
+    expect(
+      classifyRunFailure({ lastErrorClass: "usage_limit", lastErrorCode: "compaction_failed" }),
+    ).toBe("paused");
+    // A compaction can fail for real reasons, so the code alone is never a pause.
+    expect(classifyRunFailure({ lastErrorCode: "compaction_failed" })).toBe("failed");
+    expect(
+      classifyRunFailure({ lastErrorClass: "provider_error", lastErrorCode: "compaction_failed" }),
+    ).toBe("failed");
+  });
+
   it("a limit beats a stop request: the run ended because of the limit", () => {
     expect(classifyRunFailure({ lastErrorClass: "usage_limit", stopRequested: true })).toBe(
       "paused",

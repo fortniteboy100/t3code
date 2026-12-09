@@ -302,6 +302,25 @@ describe("Command centre failed runs", () => {
     expect(taskRow(killed)?.status).toBe("stopped");
   });
 
+  it("shows a /compact the usage limit stopped as paused, and any other failed compaction as failed", () => {
+    // The adapter records a limited /compact as class usage_limit, code compaction_failed.
+    const limited = failedRows({
+      lastErrorClass: "usage_limit",
+      lastErrorCode: "compaction_failed",
+    });
+    expect(limited.attention).toEqual([]);
+    expect(taskRow(limited)).toMatchObject({ status: "paused", failedAt: null, cleared: false });
+    // A compaction that failed for another reason is still a failure that needs attention.
+    const real = failedRows({
+      lastErrorClass: "provider_error",
+      lastErrorCode: "compaction_failed",
+    });
+    expect(real.attention.map((row) => row.status)).toEqual(["failed"]);
+    expect(taskRow(real)?.status).toBe("failed");
+    // With no class recorded, the code alone does not make it a pause.
+    expect(failedRows({ lastErrorCode: "compaction_failed" }).attention).toHaveLength(1);
+  });
+
   it("a cleared failure stays cleared, and a newer failure shows again", () => {
     // George's PC recorded a visit after the failure: the failure is cleared.
     const cleared = failedRows({ lastVisitedAt: at(5) });
