@@ -75,6 +75,7 @@ function task(title: string, hasChild = true): TeamDelegatedTask {
 
 it("clears a failed agent card by right-click or keyboard and distinguishes unavailable failures", async () => {
   const clear = vi.fn();
+  const dismiss = vi.fn();
   vi.mocked(useClearFailedStatus).mockReturnValue(clear);
   using _menu = { [Symbol.dispose]: dismissContextMenu };
   const model = buildTeamWorkspace({
@@ -123,6 +124,7 @@ it("clears a failed agent card by right-click or keyboard and distinguishes unav
         count={0}
         now={now}
         onOpen={vi.fn()}
+        onDismiss={dismiss}
       />
       <CommandCentreTimeline lanes={buildTimeline(model, rows, now)} now={now} onOpen={vi.fn()} />
     </>,
@@ -157,8 +159,16 @@ it("clears a failed agent card by right-click or keyboard and distinguishes unav
     .toBeDisabled();
   dismissContextMenu();
 
-  for (const label of [/Paused.*Limited/, /Stopped.*Stopped/, /Cleared.*Seen/]) {
+  for (const label of [/Paused.*Limited/, /Stopped.*Stopped/]) {
     await map.getByRole("button", { name: label }).click({ button: "right" });
     await expect.element(item).not.toBeInTheDocument();
+    await page.getByRole("menuitem", { name: /Clear from Command centre/ }).click();
   }
+  expect(dismiss.mock.calls.map(([cleared]) => cleared[0].title)).toEqual(["Limited", "Stopped"]);
+  // A failure the person already cleared leaves the Command centre; its chat is still shared.
+  expect(rows.some((row) => row.title === "Seen")).toBe(false);
+  expect(map.getByRole("button", { name: /Seen/ }).elements()).toHaveLength(0);
+  expect([...model.byKey.values()].some(({ thread }) => thread.title === "Seen")).toBe(true);
+  // Every tile names its model's company and shows the whole title.
+  await expect.element(map.getByTestId("model-company").first()).toHaveTextContent("Claude");
 });

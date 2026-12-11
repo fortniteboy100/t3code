@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildCommandCentreActivity,
+  COMMAND_CENTRE_RECENT_MS,
   COMMAND_CENTRE_STALL_THRESHOLD_MS,
 } from "./commandCentreActivity";
 import { groupCommandCentreTasks } from "./commandCentreMapLogic";
@@ -322,13 +323,11 @@ describe("Command centre failed runs", () => {
     expect(failedRows({ lastErrorCode: "compaction_failed" }).attention).toHaveLength(1);
   });
 
-  it("a cleared failure stays cleared, and a newer failure shows again", () => {
-    // George's PC recorded a visit after the failure: the failure is cleared.
+  it("a cleared failure leaves the list, and a failure newer than the visit shows again", () => {
+    // George's PC recorded a visit after the failure: the failure is cleared and no longer listed.
     const cleared = failedRows({ lastVisitedAt: at(5) });
     expect(cleared.attention).toEqual([]);
-    expect(taskRow(cleared)).toMatchObject({ status: "stopped", cleared: true, failedAt: null });
-    // The same listing read again, later, is still cleared.
-    expect(taskRow(failedRows({ lastVisitedAt: at(5) }))?.cleared).toBe(true);
+    expect(taskRow(cleared)).toBeUndefined();
     // A visit from before the failure does not clear it.
     const before = failedRows({ lastVisitedAt: at(30) });
     expect(before.attention.map((row) => row.status)).toEqual(["failed"]);
@@ -389,5 +388,82 @@ describe("Command centre failed runs", () => {
       now,
     );
     expect(orphan.attention).toMatchObject([{ status: "failed", failedAt: null }]);
+  });
+});
+
+describe("Command centre listing", () => {
+  const doneAt = (minutesAgo: number, patch: Partial<TeamSharedThread> = {}) => {
+    const run = {
+      runId: taskRun,
+      status: "completed",
+      model: { requested: "sonnet", executed: "sonnet-4-6" },
+      startedAt: at(minutesAgo + 10),
+      completedAt: at(minutesAgo),
+    } as const;
+    const child = thread(childId, {
+      status: "completed",
+      activityRun: run,
+      updatedAt: at(minutesAgo),
+      delegatedFrom: { environmentId: matthewPc, threadId: masterId, title: "Master" },
+      ...patch,
+    });
+    const finished = {
+      ...task,
+      status: "completed",
+      completedAt: at(minutesAgo),
+      updatedAt: at(minutesAgo),
+    } as const;
+    return team([thread(masterId, { team: masterMeta, tasks: [finished] })], [child]);
+  };
+  const listed = (model: ReturnType<typeof doneAt>, dismissed = {}) =>
+    buildCommandCentreActivity(model, [matthewMachine, georgeMachine], now, dismissed).rows.filter(
+      (row) => row.kind === "task",
+    );
+
+  it("lists a task that finished recently and drops it once it is old", () => {
+    expect(listed(doneAt(30))).toHaveLength(1);
+    expect(listed(doneAt(COMMAND_CENTRE_RECENT_MS / 60_000 + 5))).toEqual([]);
+  });
+
+  it("drops a task whose chat was archived, while the chat stays in the shared chats", () => {
+    const model = doneAt(30, { archived: true });
+    expect(listed(model)).toEqual([]);
+    expect(model.byKey.size).toBeGreaterThan(1);
+  });
+
+  it("drops a cleared row until its chat does something new", () => {
+    const [row] = listed(doneAt(30));
+    const dismissed = { [row!.key]: DateTime.toEpochMillis(row!.updatedAt) };
+    expect(listed(doneAt(30), dismissed)).toEqual([]);
+    const later = doneAt(5);
+    expect(listed(later, dismissed)).toHaveLength(1);
+  });
+
+  it("keeps live work and an unseen failure however old, and drops a cleared failure", () => {
+    const ancient = COMMAND_CENTRE_RECENT_MS / 60_000 + 600;
+    const failed = (patch: Partial<TeamSharedThread> = {}) => {
+      const child = thread(childId, {
+        status: "failed",
+        updatedAt: at(ancient),
+        activityRun: {
+          runId: taskRun,
+          status: "failed",
+          model: { requested: "sonnet", executed: null },
+          startedAt: at(ancient + 10),
+          completedAt: at(ancient),
+        },
+        delegatedFrom: { environmentId: matthewPc, threadId: masterId, title: "Master" },
+        ...patch,
+      });
+      const failedTask = {
+        ...task,
+        status: "failed",
+        completedAt: at(ancient),
+        updatedAt: at(ancient),
+      } as const;
+      return team([thread(masterId, { team: masterMeta, tasks: [failedTask] })], [child]);
+    };
+    expect(listed(failed()).map((row) => row.status)).toEqual(["failed"]);
+    expect(listed(failed({ lastVisitedAt: at(1) }))).toEqual([]);
   });
 });

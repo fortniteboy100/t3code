@@ -21,6 +21,11 @@ import * as DateTime from "effect/DateTime";
 import type { TeamMachine } from "../../state/teamWorkspace";
 
 export const COMMAND_CENTRE_STALL_THRESHOLD_MS = 30 * 60_000;
+/** A finished task stays listed this long; its chat stays in the shared chats after that. */
+export const COMMAND_CENTRE_RECENT_MS = 4 * 60 * 60_000;
+
+/** Rows a person cleared, each with the `updatedAt` it had then, so new activity brings it back. */
+export type CommandCentreDismissals = Readonly<Record<string, number>>;
 
 /** `paused` is a run a usage or rate limit stopped; it is not a failure. */
 export type ActivityStatus =
@@ -128,6 +133,7 @@ export function buildCommandCentreActivity(
     Pick<TeamMachine, "environmentId" | "label" | "state" | "stale" | "observedAt">
   >,
   now: number,
+  dismissed: CommandCentreDismissals = {},
 ) {
   const machineById = new Map(machines.map((machine) => [machine.environmentId, machine]));
   const linkedChildren = new Set<string>();
@@ -304,11 +310,21 @@ export function buildCommandCentreActivity(
     );
   }
 
+  const listed = rows.filter((row) => {
+    if (row.kind === "master" || isActive(row.status) || row.possiblyStalled) return true;
+    if (row.status === "failed") return true;
+    if (row.cleared) return false;
+    if (findTeamNode(model, row.ref)?.thread.archived) return false;
+    const updated = DateTime.toEpochMillis(row.updatedAt);
+    if (updated <= (dismissed[row.key] ?? Number.NEGATIVE_INFINITY)) return false;
+    const finished = DateTime.toEpochMillis(row.completedAt ?? row.updatedAt);
+    return now - finished <= COMMAND_CENTRE_RECENT_MS;
+  });
   const attention: CommandCentreActivityRow[] = [];
   const running: CommandCentreActivityRow[] = [];
   const recent: CommandCentreActivityRow[] = [];
   let liveTotal = 0;
-  for (const row of rows.sort(
+  for (const row of listed.sort(
     (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
   )) {
     const live = row.lastSeen === null && isActive(row.status);
@@ -321,5 +337,5 @@ export function buildCommandCentreActivity(
       recent.push(row);
     }
   }
-  return { attention, running, recent, liveTotal, rows };
+  return { attention, running, recent, liveTotal, rows: listed };
 }

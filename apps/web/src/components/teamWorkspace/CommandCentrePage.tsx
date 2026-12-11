@@ -55,7 +55,8 @@ import {
   type CommandCentreActivityRow,
 } from "./commandCentreActivity";
 import { useClearFailedStatus } from "../../hooks/useThreadActions";
-import { failureContextMenuProps } from "./failureContextMenu";
+import { commandCentreRowMenuProps } from "./failureContextMenu";
+import { useCommandCentreDismissals } from "./commandCentreDismissals";
 import { useOpenTeamThread } from "./teamWorkspacePresentation";
 
 type TimestampFormat = Parameters<typeof formatCompactDateTimeTimestamp>[1];
@@ -89,12 +90,16 @@ function ActivityGroup({
   machines,
   timestampFormat,
   now,
+  onDismiss,
+  clearable = false,
 }: {
   title: string;
   rows: readonly CommandCentreActivityRow[];
   machines: readonly TeamMachine[];
   timestampFormat: TimestampFormat;
   now: number;
+  onDismiss: (rows: readonly CommandCentreActivityRow[]) => void;
+  clearable?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -103,6 +108,9 @@ function ActivityGroup({
   const page = useCommandCentrePagination(rows, 6);
   if (rows.length === 0) return null;
   const failed = rows.filter((row) => row.failedAt !== null);
+  const finished = rows.filter(
+    (row) => row.kind === "task" && !["queued", "running", "waiting"].includes(row.status),
+  );
   return (
     <section aria-label={title} className="border-t border-border/65 px-4 pt-3 pb-1">
       <div className="flex items-center justify-between gap-2">
@@ -114,6 +122,11 @@ function ActivityGroup({
             onClick={() => failed.forEach((row) => clearFailedStatus(row.ref, row.failedAt))}
           >
             {gt`Clear all failed (${{ count: failed.length }})`}
+          </Button>
+        ) : null}
+        {clearable && finished.length > 0 ? (
+          <Button size="xs" variant="ghost" onClick={() => onDismiss(finished)}>
+            {gt`Clear all (${{ count: finished.length }})`}
           </Button>
         ) : null}
       </div>
@@ -138,10 +151,7 @@ function ActivityGroup({
           const spender =
             row.lastSeen === null && rowSpendsUsage(row) ? usageOwnerForRow(row, machines) : null;
           return (
-            <li
-              key={row.key}
-              {...failureContextMenuProps(row.status === "failed" ? row : null, clearFailedStatus)}
-            >
+            <li key={row.key} {...commandCentreRowMenuProps(row, clearFailedStatus, onDismiss)}>
               <button
                 type="button"
                 onClick={() => openThread(row.ref)}
@@ -242,10 +252,12 @@ export function CommandCentrePage() {
       machine.observedAt ? [DateTime.toEpochMillis(machine.observedAt)] : [],
     ),
   );
+  const { dismissed, dismiss } = useCommandCentreDismissals();
   const { attention, running, recent, liveTotal, rows } = buildCommandCentreActivity(
     team.model,
     team.machines,
     now,
+    dismissed,
   );
   const openThread = useOpenTeamThread();
   const returnToChat = useNavigateToMainApp();
@@ -433,6 +445,7 @@ export function CommandCentrePage() {
             count={liveTotal}
             now={now}
             onOpen={openThread}
+            onDismiss={dismiss}
             className="@min-[62rem]:col-start-3 @min-[62rem]:row-start-1"
           />
           <CommandCentreTimeline
@@ -461,6 +474,7 @@ export function CommandCentrePage() {
               machines={team.machines}
               timestampFormat={timestampFormat}
               now={now}
+              onDismiss={dismiss}
             />
             <ActivityGroup
               title={gt`Running now`}
@@ -468,6 +482,7 @@ export function CommandCentrePage() {
               machines={team.machines}
               timestampFormat={timestampFormat}
               now={now}
+              onDismiss={dismiss}
             />
             <ActivityGroup
               title={gt`Recent`}
@@ -475,6 +490,8 @@ export function CommandCentrePage() {
               machines={team.machines}
               timestampFormat={timestampFormat}
               now={now}
+              onDismiss={dismiss}
+              clearable
             />
             {attention.length + running.length + recent.length === 0 ? (
               <p className="border-t px-4 py-4 text-sm text-muted-foreground">
