@@ -466,4 +466,46 @@ describe("Command centre listing", () => {
     expect(listed(failed()).map((row) => row.status)).toEqual(["failed"]);
     expect(listed(failed({ lastVisitedAt: at(1) }))).toEqual([]);
   });
+
+  describe("a failed task whose chat cannot be cleared", () => {
+    const failedAt = at(30);
+    const failedTask = {
+      ...task,
+      status: "failed",
+      completedAt: failedAt,
+      updatedAt: failedAt,
+    } as const;
+    const build = (
+      patch: Partial<TeamDelegatedTask>,
+      machines: Parameters<typeof buildCommandCentreActivity>[1],
+      dismissed = {},
+    ) =>
+      buildCommandCentreActivity(
+        team([thread(masterId, { team: masterMeta, tasks: [{ ...failedTask, ...patch }] })]),
+        machines,
+        now,
+        dismissed,
+      );
+    const taskRows = (result: ReturnType<typeof build>) =>
+      result.rows.filter((row) => row.kind === "task");
+
+    it("reads a failure as a stop when its chat is gone from a PC that is online", () => {
+      const result = build({}, [matthewMachine, georgeMachine]);
+      expect(result.attention).toEqual([]);
+      expect(taskRows(result)).toMatchObject([{ status: "stopped", failedAt: null }]);
+    });
+
+    it("keeps the failure while the chat's PC is offline, since the chat may just be out of reach", () => {
+      const result = build({}, [matthewMachine, { ...georgeMachine, stale: true }]);
+      expect(taskRows(result)).toMatchObject([{ status: "failed", failedAt: null }]);
+    });
+
+    it("lets a failed task with no chat at all be cleared from the Command centre", () => {
+      const machines = [matthewMachine, georgeMachine];
+      const [row] = taskRows(build({ child: null }, machines));
+      expect(row).toMatchObject({ status: "failed", failedAt: null });
+      const dismissed = { [row!.key]: now };
+      expect(taskRows(build({ child: null }, machines, dismissed))).toEqual([]);
+    });
+  });
 });

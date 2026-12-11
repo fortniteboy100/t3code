@@ -153,18 +153,21 @@ it("clears a failed agent card by right-click or keyboard and distinguishes unav
     expect(clear).toHaveBeenLastCalledWith(master, DateTime.formatIso(completedAt));
   }
 
+  // A failed task with no chat has nowhere to record a clear, so the menu hides it here instead.
   await map.getByRole("button", { name: /Failed.*No chat/ }).click({ button: "right" });
-  await expect
-    .element(page.getByRole("menuitem", { name: /No chat available to clear/ }))
-    .toBeDisabled();
-  dismissContextMenu();
+  await expect.element(item).not.toBeInTheDocument();
+  await page.getByRole("menuitem", { name: /Clear from Command centre/ }).click();
 
   for (const label of [/Paused.*Limited/, /Stopped.*Stopped/]) {
     await map.getByRole("button", { name: label }).click({ button: "right" });
     await expect.element(item).not.toBeInTheDocument();
     await page.getByRole("menuitem", { name: /Clear from Command centre/ }).click();
   }
-  expect(dismiss.mock.calls.map(([cleared]) => cleared[0].title)).toEqual(["Limited", "Stopped"]);
+  expect(dismiss.mock.calls.map(([cleared]) => cleared[0].title)).toEqual([
+    "No chat",
+    "Limited",
+    "Stopped",
+  ]);
   // A failure the person already cleared leaves the Command centre; its chat is still shared.
   expect(rows.some((row) => row.title === "Seen")).toBe(false);
   expect(map.getByRole("button", { name: /Seen/ }).elements()).toHaveLength(0);

@@ -219,7 +219,17 @@ export function buildCommandCentreActivity(
             : run.runId === task.childRunId))
           ? run
           : undefined;
-      const parentStatus = activityStatus(task.status);
+      // A chat missing from a PC that is online was archived or removed: nothing is left to clear,
+      // so its failure is read as a stop.
+      const chatMachine =
+        task.child === null ? undefined : machineById.get(task.child.environmentId);
+      const chatGone =
+        task.child !== null &&
+        child === null &&
+        chatMachine?.state === "connected" &&
+        !chatMachine.stale;
+      const parentStatus =
+        chatGone && task.status === "failed" ? "stopped" : activityStatus(task.status);
       const childStatus =
         childRun !== undefined &&
         (child?.thread.awaitingInput || child?.thread.delegatedWork === "needs-input")
@@ -312,7 +322,8 @@ export function buildCommandCentreActivity(
 
   const listed = rows.filter((row) => {
     if (row.kind === "master" || isActive(row.status) || row.possiblyStalled) return true;
-    if (row.status === "failed") return true;
+    // A failure with a chat stays until it is cleared there; one with no chat can only be cleared here.
+    if (row.status === "failed" && row.failedAt !== null) return true;
     if (row.cleared) return false;
     if (findTeamNode(model, row.ref)?.thread.archived) return false;
     const updated = DateTime.toEpochMillis(row.updatedAt);

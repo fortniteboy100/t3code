@@ -107,7 +107,8 @@ function ActivityGroup({
   const clearFailedStatus = useClearFailedStatus();
   const page = useCommandCentrePagination(rows, 6);
   if (rows.length === 0) return null;
-  const failed = rows.filter((row) => row.failedAt !== null);
+  const failed = rows.filter((row) => row.status === "failed" && row.kind === "task");
+  const unclearable = failed.filter((row) => row.failedAt === null);
   const finished = rows.filter(
     (row) => row.kind === "task" && !["queued", "running", "waiting"].includes(row.status),
   );
@@ -119,7 +120,12 @@ function ActivityGroup({
           <Button
             size="xs"
             variant="ghost"
-            onClick={() => failed.forEach((row) => clearFailedStatus(row.ref, row.failedAt))}
+            onClick={() => {
+              failed.forEach((row) => {
+                if (row.failedAt !== null) clearFailedStatus(row.ref, row.failedAt);
+              });
+              if (unclearable.length > 0) onDismiss(unclearable);
+            }}
           >
             {gt`Clear all failed (${{ count: failed.length }})`}
           </Button>

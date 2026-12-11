@@ -67,7 +67,9 @@ export function commandCentreRowMenuProps(
   clear: ReturnType<typeof useClearFailedStatus>,
   dismiss: (rows: readonly CommandCentreActivityRow[]) => void,
 ) {
-  if (row.status === "failed") return failureContextMenuProps(row, clear);
+  if (row.status === "failed" && (row.failedAt !== null || row.kind === "master")) {
+    return failureContextMenuProps(row, clear);
+  }
   if (row.kind === "master" || ["queued", "running", "waiting"].includes(row.status)) {
     return undefined;
   }
@@ -75,7 +77,11 @@ export function commandCentreRowMenuProps(
     {
       id: "clearFromCommandCentre",
       label: m(msg("Clear from Command centre")),
-      detail: m(msg("The chat stays in the shared chats.")),
+      detail: m(
+        row.status === "failed"
+          ? msg("This task has no chat to clear. It is only hidden here.")
+          : msg("The chat stays in the shared chats."),
+      ),
       run: () => dismiss([row]),
     },
   ]);
