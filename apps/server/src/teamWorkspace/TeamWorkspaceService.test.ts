@@ -39,6 +39,7 @@ type Fixture = {
   readonly projectId?: ProjectId;
   readonly parent?: string;
   readonly relationship?: "fork" | "subagent";
+  readonly archived?: boolean;
   readonly delegatedFrom?: { readonly environmentId: EnvironmentId; readonly threadId: string };
 };
 
@@ -49,7 +50,7 @@ const shellOf = (fixture: Fixture) =>
     title: fixture.title,
     createdAt: at,
     updatedAt: at,
-    archivedAt: null,
+    archivedAt: fixture.archived === true ? at : null,
     deletedAt: null,
     status: "idle",
     pendingRuntimeRequest: null,
@@ -78,7 +79,18 @@ const projectionLayer = (fixtures: ReadonlyArray<Fixture>) => {
   return Layer.mock(ProjectionStore.ProjectionStoreV2)({
     listActiveThreads: (projectId) =>
       Effect.succeed(
-        shells.filter((shell) => projectId === undefined || shell.projectId === projectId),
+        shells.filter(
+          (shell) =>
+            shell.archivedAt === null && (projectId === undefined || shell.projectId === projectId),
+        ),
+      ),
+    listLiveNestedThreads: () =>
+      Effect.succeed(
+        shells.flatMap((shell) =>
+          shell.lineage.parentThreadId === null
+            ? []
+            : [{ threadId: shell.id, parentThreadId: shell.lineage.parentThreadId }],
+        ),
       ),
     getThreadShell: (threadId) => Effect.succeed(byId.get(threadId) ?? null),
     findThread: (threadId) => Effect.succeed(byId.get(threadId) ?? null),
@@ -252,6 +264,47 @@ it.layer(NodeServices.layer)("TeamWorkspaceService", (it) => {
         listed.threads.map((thread) => thread.threadId),
       );
     }).pipe(Effect.provide(serviceLayer(fixtures, SqlitePersistence.layerMemory))),
+  );
+
+  it.effect("keeps an archived subagent of a listed chat listed, as archived", () =>
+    Effect.gen(function* () {
+      const team = yield* setUp();
+      yield* team.updateThread({ threadId: ThreadId.make("master"), master: true, owner: matthew });
+      const listed = yield* team.listShared();
+      const byId = Object.fromEntries(listed.threads.map((thread) => [thread.threadId, thread]));
+      assert.deepStrictEqual(Object.keys(byId).toSorted(), [
+        "live-child",
+        "master",
+        "old-child",
+        "old-grandchild",
+      ]);
+      assert.isTrue(byId["old-child"]?.archived);
+      assert.isTrue(byId["old-grandchild"]?.archived);
+      assert.isFalse(byId["live-child"]?.archived);
+      assert.strictEqual(byId["old-child"]?.visibility, "delegated");
+      // An archived side chat and an archived child of an unlisted chat stay out.
+    }).pipe(
+      Effect.provide(
+        serviceLayer(
+          [
+            { id: "master", title: "Aero Open master" },
+            { id: "live-child", title: "Live", parent: "master" },
+            { id: "old-child", title: "Finished job", parent: "master", archived: true },
+            { id: "old-grandchild", title: "Its helper", parent: "old-child", archived: true },
+            {
+              id: "old-side",
+              title: "Side chat",
+              parent: "master",
+              relationship: "fork",
+              archived: true,
+            },
+            { id: "unlisted", title: "Not shared" },
+            { id: "unlisted-old", title: "Old", parent: "unlisted", archived: true },
+          ],
+          SqlitePersistence.layerMemory,
+        ),
+      ),
+    ),
   );
 
   it.effect("refuses an association for a chat that already records its parent", () =>

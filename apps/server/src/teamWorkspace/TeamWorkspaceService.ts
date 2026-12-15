@@ -350,12 +350,39 @@ export const layer = Layer.effect(
       for (const [threadId, row] of meta) {
         if (row.shared && !visible.has(threadId)) visible.set(threadId, "shared");
       }
+      // Archived subagents of listed threads stay listed as archived, so finished work is not lost.
+      const archivedSubagents = new Set<ThreadId>();
+      const activeIds = new Set(entries.map((entry) => entry.id));
+      for (const rootId of visible.keys()) {
+        if (archivedSubagents.has(rootId)) continue;
+        if (entries.find((entry) => entry.id === rootId)?.lineage.parentThreadId != null) continue;
+        const nested = yield* projections
+          .listLiveNestedThreads(rootId)
+          .pipe(Effect.mapError(storage("Could not list nested threads")));
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const { threadId, parentThreadId } of nested) {
+            if (visible.has(threadId) || activeIds.has(threadId) || !visible.has(parentThreadId)) {
+              continue;
+            }
+            visible.set(threadId, "delegated");
+            archivedSubagents.add(threadId);
+            grew = true;
+          }
+        }
+      }
       const threads: TeamSharedThread[] = [];
       for (const [threadId, visibility] of visible) {
         const shell = yield* projections
           .getThreadShell(threadId)
           .pipe(Effect.mapError(storage("Could not read thread")));
         if (shell === null || shell.projectId !== projectId) continue;
+        if (
+          archivedSubagents.has(threadId) &&
+          (shell.archivedAt === null || shell.lineage.relationshipToParent !== "subagent")
+        ) {
+          continue;
+        }
         const thread = toSharedThread(shell, visibility, meta.get(threadId));
         if (since === undefined || thread.providerNative) {
           threads.push(thread);

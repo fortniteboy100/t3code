@@ -322,10 +322,11 @@ export function buildCommandCentreActivity(
 
   const listed = rows.filter((row) => {
     if (row.kind === "master" || isActive(row.status) || row.possiblyStalled) return true;
+    // An archived chat is settled, whatever its last run did.
+    if (findTeamNode(model, row.ref)?.thread.archived) return false;
     // A failure with a chat stays until it is cleared there; one with no chat can only be cleared here.
     if (row.status === "failed" && row.failedAt !== null) return true;
     if (row.cleared) return false;
-    if (findTeamNode(model, row.ref)?.thread.archived) return false;
     const updated = DateTime.toEpochMillis(row.updatedAt);
     if (updated <= (dismissed[row.key] ?? Number.NEGATIVE_INFINITY)) return false;
     const finished = DateTime.toEpochMillis(row.completedAt ?? row.updatedAt);
