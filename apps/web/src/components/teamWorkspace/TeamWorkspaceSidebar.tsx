@@ -9,6 +9,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
   ChevronRightIcon,
+  FlagIcon,
   InboxIcon,
   MonitorIcon,
   RefreshCwIcon,
@@ -33,6 +34,13 @@ import { SidebarContent, SidebarGroup } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { TeamBoardPanel } from "./TeamBoard";
 import { TeamCurrentChat } from "./TeamCurrentChat";
+import {
+  colourBackgroundClass,
+  priorityTextClass,
+  sortByPriority,
+  useTeamChatMarks,
+} from "./teamChatMarks";
+import { useTeamRowMenu } from "./teamRowMenu";
 import { TeamThreadTreeRow, type TeamTreeState } from "./TeamThreadTree";
 import { useOpenTeamThread } from "./teamWorkspacePresentation";
 import { openTeamSetup } from "./teamWorkspaceUi";
@@ -164,6 +172,7 @@ function PersonSection({
   onToggle: () => void;
 }) {
   const gt = useGT();
+  const { marks } = useTeamChatMarks();
   const name = section.person.name;
   const total = section.masters.length + section.otherChats.length;
   return (
@@ -206,7 +215,7 @@ function PersonSection({
             </p>
           ) : (
             <ul>
-              {section.masters.map((node) => (
+              {sortByPriority(section.masters, marks).map((node) => (
                 <TeamThreadTreeRow key={node.key} node={node} depth={0} tree={tree} />
               ))}
             </ul>
@@ -217,7 +226,7 @@ function PersonSection({
                 {gt`Other shared chats`}
               </SectionHeading>
               <ul>
-                {section.otherChats.map((node) => (
+                {sortByPriority(section.otherChats, marks).map((node) => (
                   <TeamThreadTreeRow key={node.key} node={node} depth={0} tree={tree} />
                 ))}
               </ul>
@@ -276,7 +285,8 @@ export default function TeamWorkspaceSidebar() {
   const tree = useTreeState(team);
   const [collapsedPeople, setCollapsedPeople] = useState<ReadonlySet<string>>(() => new Set());
   const [assignedOpen, setAssignedOpen] = useState(true);
-  const assigned = team.me ? teamAssignedTo(team.model, team.me) : [];
+  const { marks } = useTeamChatMarks();
+  const assigned = sortByPriority(team.me ? teamAssignedTo(team.model, team.me) : [], marks);
   const machineLabel = (environmentId: string) =>
     team.machines.find((machine) => machine.environmentId === environmentId)?.label ?? null;
 
@@ -376,7 +386,7 @@ export default function TeamWorkspaceSidebar() {
                   {gt`Shared without an owner. Set one in setup; it is never guessed.`}
                 </p>
                 <ul>
-                  {team.model.unowned.map((node) => (
+                  {sortByPriority(team.model.unowned, marks).map((node) => (
                     <TeamThreadTreeRow key={node.key} node={node} depth={0} tree={tree} />
                   ))}
                 </ul>
@@ -401,7 +411,7 @@ export default function TeamWorkspaceSidebar() {
                       : gt`Its parent chat is on a PC that is not connected, or is not shared.`}
                   </p>
                   <ul>
-                    {group.nodes.map((node) => (
+                    {sortByPriority(group.nodes, marks).map((node) => (
                       <TeamThreadTreeRow key={node.key} node={node} depth={0} tree={tree} />
                     ))}
                   </ul>
@@ -427,6 +437,7 @@ function AssignedRow({
   tree: TeamTreeState;
 }) {
   const gt = useGT();
+  const { menuProps, mark } = useTeamRowMenu(node);
   const ancestry = teamAncestry(team.model, node.key);
   const master = ancestry?.master ?? null;
   const origin = ancestry?.originPerson ?? null;
@@ -437,7 +448,7 @@ function AssignedRow({
         : gt`under “${{ title: master.thread.title }}”`
       : null;
   return (
-    <li>
+    <li {...menuProps}>
       <button
         type="button"
         aria-current={tree.activeKey === node.key ? "page" : undefined}
@@ -447,7 +458,21 @@ function AssignedRow({
           tree.activeKey === node.key ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
         )}
       >
-        <span className="truncate text-sm">{node.thread.title}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          {mark?.colour ? (
+            <span
+              aria-hidden
+              className={cn("size-2 shrink-0 rounded-full", colourBackgroundClass[mark.colour])}
+            />
+          ) : null}
+          {mark?.priority ? (
+            <FlagIcon
+              aria-hidden
+              className={cn("size-3 shrink-0 fill-current", priorityTextClass[mark.priority])}
+            />
+          ) : null}
+          <span className="truncate text-sm">{node.thread.title}</span>
+        </span>
         <span className="truncate text-2xs text-muted-foreground">
           {[context, node.machineLabel].filter(Boolean).join(" · ")}
         </span>

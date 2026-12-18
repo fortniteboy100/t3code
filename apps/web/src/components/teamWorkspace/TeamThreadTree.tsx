@@ -5,14 +5,22 @@ import {
   CircleDotIcon,
   CircleIcon,
   CircleXIcon,
+  FlagIcon,
   XIcon,
 } from "lucide-react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
-import { teamRowMenuProps } from "./failureContextMenu";
-import { useTeamSplitView } from "./teamSplitView";
+import {
+  colourBackgroundClass,
+  colourLabels,
+  priorityLabels,
+  priorityTextClass,
+  sortByPriority,
+  useTeamChatMarks,
+} from "./teamChatMarks";
+import { useTeamRowMenu } from "./teamRowMenu";
 import {
   teamFailedAt,
   teamStatusLabel,
@@ -65,7 +73,9 @@ export function TeamThreadTreeRow({
 }) {
   const gt = useGT();
   const clearFailedStatus = useClearFailedStatus();
-  const splitView = useTeamSplitView();
+  const m = useMessages();
+  const { menuProps, mark } = useTeamRowMenu(node);
+  const { marks } = useTeamChatMarks();
   const failedAt = teamFailedAt(node.thread);
   const expanded = node.children.length > 0 && tree.isExpanded(node.key);
   const active = tree.activeKey === node.key;
@@ -75,6 +85,7 @@ export function TeamThreadTreeRow({
     node.machineLabel,
     assignee ? gt`assigned to ${{ name: assignee.name }}` : null,
     node.thread.providerNative ? gt`provider subagent` : null,
+    node.thread.archived ? gt`archived` : null,
   ].filter((part): part is string => part !== null);
 
   return (
@@ -84,18 +95,7 @@ export function TeamThreadTreeRow({
           "group/team-row flex min-w-0 items-start gap-0.5 rounded-md pr-1",
           active ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
         )}
-        {...teamRowMenuProps({
-          failure:
-            failedAt !== null && teamStatusTone(node.thread) === "problem"
-              ? { ref: node.ref, failedAt }
-              : null,
-          clear: clearFailedStatus,
-          splitView: splitView({
-            ref: node.ref,
-            title: node.thread.title,
-            machineLabel: node.machineLabel,
-          }),
-        })}
+        {...menuProps}
         style={{ paddingLeft: `${depth * 0.75}rem` }}
       >
         {node.children.length > 0 ? (
@@ -122,14 +122,28 @@ export function TeamThreadTreeRow({
           type="button"
           className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm py-1 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           aria-current={active ? "page" : undefined}
-          aria-label={
+          aria-label={`${
             owner
               ? gt`${{ title: node.thread.title }}, ${{ owner: owner.name }}'s chat on ${{ machine: node.machineLabel }}`
               : gt`${{ title: node.thread.title }} on ${{ machine: node.machineLabel }}`
-          }
+          }${mark?.priority ? `, ${m(priorityLabels[mark.priority])}` : ""}${mark?.colour ? `, ${m(colourLabels[mark.colour])}` : ""}`}
           onClick={() => tree.open(node)}
         >
           <span className="flex min-w-0 items-center gap-2">
+            {mark?.colour ? (
+              <span
+                aria-hidden
+                data-testid="chat-colour"
+                className={cn("size-2 shrink-0 rounded-full", colourBackgroundClass[mark.colour])}
+              />
+            ) : null}
+            {mark?.priority ? (
+              <FlagIcon
+                aria-hidden
+                data-testid="chat-flag"
+                className={cn("size-3 shrink-0 fill-current", priorityTextClass[mark.priority])}
+              />
+            ) : null}
             <span className="min-w-0 flex-1 truncate text-sm">{node.thread.title}</span>
             <TeamStatus node={node} />
           </span>
@@ -153,7 +167,7 @@ export function TeamThreadTreeRow({
       </div>
       {expanded ? (
         <ul className="ml-[0.85rem] border-l border-border/70" aria-label={gt`Delegated work`}>
-          {node.children.map((child) => (
+          {sortByPriority(node.children, marks).map((child) => (
             <TeamThreadTreeRow key={child.key} node={child} depth={depth + 1} tree={tree} />
           ))}
         </ul>

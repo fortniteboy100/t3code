@@ -1,4 +1,8 @@
-import { buildTeamWorkspace, findTeamNode } from "@t3tools/client-runtime/team-workspace";
+import {
+  buildTeamWorkspace,
+  findTeamNode,
+  teamThreadKey,
+} from "@t3tools/client-runtime/team-workspace";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type TeamSharedThread } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -17,7 +21,21 @@ const openChat = scopeThreadRef(here, ThreadId.make("open"));
 let routeRef: typeof openChat | null = openChat;
 
 vi.mock("../../hooks/useThreadRouteTarget", () => ({ useThreadRouteRef: () => routeRef }));
-vi.mock("../../hooks/useThreadActions", () => ({ useClearFailedStatus: () => vi.fn() }));
+const archiveThread = vi.fn(async () => ({ _tag: "Success" }));
+const unarchiveThread = vi.fn(async () => ({ _tag: "Success" }));
+vi.mock("../../hooks/useThreadActions", () => ({
+  useClearFailedStatus: () => vi.fn(),
+  useThreadActions: () => ({ archiveThread, unarchiveThread }),
+}));
+vi.mock("../../hooks/useSettings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
+  useClientSettings: (select: (settings: { confirmThreadArchive: boolean }) => unknown) =>
+    select({ confirmThreadArchive: false }),
+}));
+vi.mock("../../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => true,
+}));
 
 const at = DateTime.makeUnsafe("2026-12-09T05:00:00Z");
 
@@ -90,4 +108,36 @@ it("explains that a chat must be open first, and offers nothing to click", async
   await using screen = await rowFor("same", here);
   await screen.getByRole("button", { name: /Chat same/ }).click({ button: "right" });
   await expect.element(page.getByRole("menuitem", { name: /Open in split view/ })).toBeDisabled();
+});
+
+it("flags and colours a chat from the right-click menu, and shows both on its row", async () => {
+  using _menu = { [Symbol.dispose]: dismissContextMenu };
+  routeRef = openChat;
+  localStorage.removeItem("t3code:team-chat-marks:v1");
+  await using screen = await rowFor("same", here);
+  const row = screen.getByRole("button", { name: /Chat same/ });
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Priority flag/ }).click();
+  await page.getByRole("menuitemradio", { name: /Urgent/ }).click();
+  await expect.element(screen.getByTestId("chat-flag")).toBeInTheDocument();
+  await screen.getByRole("button", { name: /Chat same/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Colour/ }).click();
+  await page.getByRole("menuitemradio", { name: /Purple/ }).click();
+  await expect.element(screen.getByTestId("chat-colour")).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem("t3code:team-chat-marks:v1") ?? "{}")).toEqual({
+    [teamThreadKey({ environmentId: here, threadId: ThreadId.make("same") })]: {
+      priority: "urgent",
+      colour: "purple",
+    },
+  });
+});
+
+it("archives a chat, and restores an archived one, from the right-click menu", async () => {
+  using _menu = { [Symbol.dispose]: dismissContextMenu };
+  routeRef = openChat;
+  archiveThread.mockClear();
+  await using screen = await rowFor("same", here);
+  await screen.getByRole("button", { name: /Chat same/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Archive chat/ }).click();
+  expect(archiveThread).toHaveBeenCalledWith({ environmentId: here, threadId: "same" });
 });
