@@ -8,6 +8,7 @@ import type { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { m } from "../../i18n/messages";
 import { readLocalApi } from "../../localApi";
 import type { CommandCentreActivityRow } from "./commandCentreActivity";
+import type { TeamSplitViewAction } from "./teamSplitView";
 
 type Failure = { readonly ref: TeamThreadRef; readonly failedAt: string | null };
 
@@ -55,6 +56,33 @@ export function failureContextMenuProps(
       ...(failedAt === null ? { detail: m(msg("No chat available to clear.")) } : {}),
       run: failedAt === null ? null : () => clear(ref, failedAt),
     },
+  ]);
+}
+
+/** The menu of a chat in the team list: put it beside the open chat, and clear a failure. */
+export function teamRowMenuProps(input: {
+  readonly failure: Failure | null;
+  readonly clear: ReturnType<typeof useClearFailedStatus>;
+  readonly splitView: TeamSplitViewAction;
+}) {
+  const { failure, clear, splitView } = input;
+  return actionContextMenuProps([
+    {
+      id: "openInSplitView",
+      label: m(msg("Open in split view")),
+      ...(splitView.detail === undefined ? {} : { detail: splitView.detail }),
+      run: splitView.run,
+    },
+    ...(failure === null
+      ? []
+      : [
+          {
+            id: "clearFailedStatus",
+            label: m(msg("Clear failed status")),
+            ...(failure.failedAt === null ? { detail: m(msg("No chat available to clear.")) } : {}),
+            run: failure.failedAt === null ? null : () => clear(failure.ref, failure.failedAt),
+          },
+        ]),
   ]);
 }
 

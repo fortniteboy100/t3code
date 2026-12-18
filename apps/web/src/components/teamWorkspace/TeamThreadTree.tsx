@@ -11,7 +11,8 @@ import { useGT } from "gt-react";
 
 import { useClearFailedStatus } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
-import { failureContextMenuProps } from "./failureContextMenu";
+import { teamRowMenuProps } from "./failureContextMenu";
+import { useTeamSplitView } from "./teamSplitView";
 import {
   teamFailedAt,
   teamStatusLabel,
@@ -64,6 +65,7 @@ export function TeamThreadTreeRow({
 }) {
   const gt = useGT();
   const clearFailedStatus = useClearFailedStatus();
+  const splitView = useTeamSplitView();
   const failedAt = teamFailedAt(node.thread);
   const expanded = node.children.length > 0 && tree.isExpanded(node.key);
   const active = tree.activeKey === node.key;
@@ -82,12 +84,18 @@ export function TeamThreadTreeRow({
           "group/team-row flex min-w-0 items-start gap-0.5 rounded-md pr-1",
           active ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
         )}
-        {...failureContextMenuProps(
-          failedAt !== null && teamStatusTone(node.thread) === "problem"
-            ? { ref: node.ref, failedAt }
-            : null,
-          clearFailedStatus,
-        )}
+        {...teamRowMenuProps({
+          failure:
+            failedAt !== null && teamStatusTone(node.thread) === "problem"
+              ? { ref: node.ref, failedAt }
+              : null,
+          clear: clearFailedStatus,
+          splitView: splitView({
+            ref: node.ref,
+            title: node.thread.title,
+            machineLabel: node.machineLabel,
+          }),
+        })}
         style={{ paddingLeft: `${depth * 0.75}rem` }}
       >
         {node.children.length > 0 ? (
