@@ -72,3 +72,28 @@ export function groupCommandCentreTasks(
   for (const { tasks } of masters.values()) tasks.sort(byStatus);
   return { masters: [...masters.values()], unassigned: unassigned.sort(byStatus) };
 }
+
+const liveStatuses: readonly ActivityStatus[] = ["queued", "running", "waiting"];
+
+/** Work that is going on right now, or that someone has to look at: everything else is finished. */
+export function isShownTask(row: CommandCentreActivityRow) {
+  return (
+    liveStatuses.includes(row.status) ||
+    row.possiblyStalled ||
+    row.status === "paused" ||
+    (row.status === "failed" && !row.cleared)
+  );
+}
+
+/** Splits a master's tasks into the ones worth showing and the finished ones kept behind a toggle. */
+export function splitMasterTasks(tasks: readonly CommandCentreActivityRow[]) {
+  const shown: CommandCentreActivityRow[] = [];
+  const finished: CommandCentreActivityRow[] = [];
+  for (const row of tasks) (isShownTask(row) ? shown : finished).push(row);
+  return {
+    shown,
+    finished,
+    working: tasks.filter((row) => liveStatuses.includes(row.status)).length,
+    needsYou: tasks.filter((row) => isShownTask(row) && !liveStatuses.includes(row.status)).length,
+  };
+}

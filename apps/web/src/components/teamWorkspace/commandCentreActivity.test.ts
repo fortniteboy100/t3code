@@ -16,7 +16,7 @@ import {
   COMMAND_CENTRE_RECENT_MS,
   COMMAND_CENTRE_STALL_THRESHOLD_MS,
 } from "./commandCentreActivity";
-import { groupCommandCentreTasks } from "./commandCentreMapLogic";
+import { groupCommandCentreTasks, splitMasterTasks } from "./commandCentreMapLogic";
 import { buildTimeline } from "./commandCentreTimelineLogic";
 
 const now = Date.parse("2026-12-09T05:00:00Z");
@@ -507,5 +507,34 @@ describe("Command centre listing", () => {
       const dismissed = { [row!.key]: now };
       expect(taskRows(build({ child: null }, machines, dismissed))).toEqual([]);
     });
+  });
+});
+
+describe("Command centre delegated work", () => {
+  it("shows work that is running or needs you, and keeps finished work apart", () => {
+    const row = (status: string, patch: object = {}) =>
+      ({ status, possiblyStalled: false, cleared: false, ...patch }) as never;
+    const { shown, finished, working, needsYou } = splitMasterTasks([
+      row("running"),
+      row("waiting"),
+      row("queued"),
+      row("failed"),
+      row("paused"),
+      row("running", { possiblyStalled: true }),
+      row("done"),
+      row("stopped"),
+      row("stopped", { cleared: true }),
+    ]);
+    expect(shown.map((entry) => entry.status)).toEqual([
+      "running",
+      "waiting",
+      "queued",
+      "failed",
+      "paused",
+      "running",
+    ]);
+    expect(finished.map((entry) => entry.status)).toEqual(["done", "stopped", "stopped"]);
+    expect(working).toBe(4);
+    expect(needsYou).toBe(2);
   });
 });

@@ -19,6 +19,7 @@ import {
   type TeamColour,
   type TeamPriority,
 } from "./teamChatMarks";
+import type { TeamEditAction } from "./teamChatEdits";
 import type { TeamSplitViewAction } from "./teamSplitView";
 
 type Failure = { readonly ref: TeamThreadRef; readonly failedAt: string | null };
@@ -93,7 +94,7 @@ export function failureContextMenuProps(
   ]);
 }
 
-/** The menu of a chat in the team list: split view, flags, colours, archive and clearing a failure. */
+/** The menu of a chat in the team list: split view, rename, flags, colours, archive, delete and clearing a failure. */
 export function teamRowMenuProps(input: {
   readonly failure: Failure | null;
   readonly clear: ReturnType<typeof useClearFailedStatus>;
@@ -103,13 +104,17 @@ export function teamRowMenuProps(input: {
     readonly run: (() => void) | null;
     readonly detail?: string;
   };
+  readonly rename: TeamEditAction;
+  readonly remove: TeamEditAction;
+  /** Hides a finished row from the Command centre only; set on Command centre rows. */
+  readonly clearHere?: (() => void) | undefined;
   readonly mark: TeamChatMark | undefined;
   readonly setMark: (patch: {
     readonly priority?: TeamPriority | null;
     readonly colour?: TeamColour | null;
   }) => void;
 }) {
-  const { failure, clear, splitView, archive, mark, setMark } = input;
+  const { failure, clear, splitView, archive, rename, remove, clearHere, mark, setMark } = input;
   const priorities: MenuAction[] = [
     ...TEAM_PRIORITIES.map((priority) => ({
       id: `priority:${priority}`,
@@ -148,6 +153,12 @@ export function teamRowMenuProps(input: {
       run: splitView.run,
     },
     {
+      id: "rename",
+      label: rename.label,
+      ...(rename.detail === undefined ? {} : { detail: rename.detail }),
+      run: rename.run,
+    },
+    {
       id: "priority",
       label: m(msg("Priority flag")),
       detail: m(msg("Higher flags move a chat up the list")),
@@ -168,6 +179,13 @@ export function teamRowMenuProps(input: {
       separatorBefore: true,
       run: archive.run,
     },
+    {
+      id: "delete",
+      label: remove.label,
+      ...(remove.detail === undefined ? {} : { detail: remove.detail }),
+      destructive: true,
+      run: remove.run,
+    },
     ...(failure === null
       ? []
       : [
@@ -176,6 +194,16 @@ export function teamRowMenuProps(input: {
             label: m(msg("Clear failed status")),
             ...(failure.failedAt === null ? { detail: m(msg("No chat available to clear.")) } : {}),
             run: failure.failedAt === null ? null : () => clear(failure.ref, failure.failedAt),
+          },
+        ]),
+    ...(clearHere === undefined
+      ? []
+      : [
+          {
+            id: "clearFromCommandCentre",
+            label: m(msg("Clear from Command centre")),
+            detail: m(msg("The chat stays in the shared chats.")),
+            run: clearHere,
           },
         ]),
   ]);

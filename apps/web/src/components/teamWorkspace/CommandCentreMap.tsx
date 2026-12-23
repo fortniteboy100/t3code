@@ -1,12 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { TeamWorkspaceModel } from "@t3tools/client-runtime/team-workspace";
+import {
+  findTeamNode,
+  teamThreadKey,
+  type TeamNode,
+  type TeamWorkspaceModel,
+} from "@t3tools/client-runtime/team-workspace";
 import type { TeamThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react";
-import { ArrowRightLeftIcon } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import {
+  ArrowRightLeftIcon,
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useClearFailedStatus } from "../../hooks/useThreadActions";
@@ -14,16 +24,17 @@ import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import type { TeamMachine } from "../../state/teamWorkspace";
 import { formatCompactDateTimeTimestamp, formatElapsedDurationLabel } from "../../timestampFormat";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type { ActivityStatus, CommandCentreActivityRow } from "./commandCentreActivity";
 import {
   groupCommandCentreTasks,
   modelColors,
   modelFamily,
+  splitMasterTasks,
   taskMotion,
 } from "./commandCentreMapLogic";
 import { childPixels, masterPixels, pixelText } from "./commandCentrePixels";
-import { commandCentreRowMenuProps, failureContextMenuProps } from "./failureContextMenu";
+import { commandCentreRowMenuProps } from "./failureContextMenu";
+import { useTeamRowMenu } from "./teamRowMenu";
 
 const statusCopy = {
   idle: msg("Idle"),
@@ -51,9 +62,6 @@ const statusColors = {
 
 type OpenThread = (ref: TeamThreadRef) => void;
 type Dismiss = (rows: readonly CommandCentreActivityRow[]) => void;
-
-const tileGrid =
-  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] content-start gap-3";
 
 function MachineStatus({ machine, now }: { machine: TeamMachine; now: number }) {
   const gt = useGT();
@@ -112,20 +120,25 @@ function AgentSprite({ master = false }: { master?: boolean }) {
   );
 }
 
-function TaskRow({
+type Group = ReturnType<typeof groupCommandCentreTasks>["masters"][number];
+
+const rowBase =
+  "flex w-full min-w-0 items-start gap-3 border-b border-arcade-divider px-3 py-2.5 text-start hover:bg-arcade-card focus-visible:outline-2 focus-visible:outline-arcade-cyan";
+
+/** A delegated task as one open row: who runs it, how it is going, and its whole name. */
+function TaskRowView({
   row,
   now,
   onOpen,
-  onDismiss,
+  menuProps,
 }: {
   row: CommandCentreActivityRow;
   now: number;
   onOpen: OpenThread;
-  onDismiss: Dismiss;
+  menuProps: object | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const clearFailedStatus = useClearFailedStatus();
   const model = row.model.executed ?? row.model.requested;
   const family = modelFamily(model);
   const color = modelColors[family];
@@ -141,34 +154,26 @@ function TaskRow({
     m,
   );
   return (
-    <li className="flex min-w-0" {...commandCentreRowMenuProps(row, clearFailedStatus, onDismiss)}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              onClick={() => onOpen(row.ref)}
-              className="grid min-h-28 w-full min-w-0 content-start gap-2 border border-arcade-divider bg-arcade-card p-3 hover:border-arcade-cyan focus-visible:outline-2 focus-visible:outline-arcade-cyan"
-            />
-          }
-        >
-          <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span className="flex items-center gap-2">
-              <span data-motion={motion} className="command-task-signal" style={{ color }}>
-                <AgentSprite />
-              </span>
-              <span
-                data-testid="model-company"
-                className="border px-1.5 py-0.5 text-2xs font-semibold"
-                style={{ color, borderColor: color }}
-              >
-                {family === "other" ? m(otherCompanyCopy) : family}
-              </span>
+    <li className="flex min-w-0" {...menuProps}>
+      <button type="button" onClick={() => onOpen(row.ref)} className={rowBase}>
+        <span data-motion={motion} className="command-task-signal mt-0.5" style={{ color }}>
+          <AgentSprite />
+        </span>
+        <span className="grid min-w-0 flex-1 gap-1">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <span
+              data-testid="model-company"
+              className="border px-1.5 py-0.5 text-2xs font-semibold"
+              style={{ color, borderColor: color }}
+            >
+              {family === "other" ? m(otherCompanyCopy) : family}
             </span>
-            <span className={`flex items-center gap-1 text-xs ${statusColors[row.status]}`}>
+            <span className={`flex items-center gap-1 ${statusColors[row.status]}`}>
               <span aria-hidden className="size-1.5 bg-current" />
               {label}
             </span>
+            <span className="text-arcade-muted tabular-nums">{elapsed}</span>
+            {model ? <span className="text-arcade-muted wrap-anywhere">{model}</span> : null}
           </span>
           <span className="text-sm leading-snug font-medium wrap-anywhere text-arcade-text">
             {title}
@@ -185,95 +190,254 @@ function TaskRow({
           {row.parent && row.parent !== row.master ? (
             <span className="text-xs text-arcade-muted">{gt`From ${{ parent: row.parent }}`}</span>
           ) : null}
-        </TooltipTrigger>
-        <TooltipPopup>
-          <div>
-            <strong className="block">{title}</strong>
-            <span>
-              {model ?? gt`Model unavailable`} · {label} · {elapsed}
-            </span>
-            {row.master ? (
-              <span className="block">{gt`Master · ${{ master: row.master }}`}</span>
-            ) : null}
-            {offline ? <span className="block">{gt`Offline`}</span> : null}
-          </div>
-        </TooltipPopup>
-      </Tooltip>
+        </span>
+        <ArrowUpRightIcon aria-hidden className="mt-1 size-3.5 shrink-0 text-arcade-muted" />
+      </button>
     </li>
+  );
+}
+
+/** A row with a chat of its own gets the full chat menu; one without can only be cleared here. */
+function TaskRow({
+  row,
+  node,
+  now,
+  onOpen,
+  onDismiss,
+}: {
+  row: CommandCentreActivityRow;
+  node: TeamNode | null;
+  now: number;
+  onOpen: OpenThread;
+  onDismiss: Dismiss;
+}) {
+  const clearFailedStatus = useClearFailedStatus();
+  if (node === null) {
+    return (
+      <TaskRowView
+        row={row}
+        now={now}
+        onOpen={onOpen}
+        menuProps={commandCentreRowMenuProps(row, clearFailedStatus, onDismiss)}
+      />
+    );
+  }
+  return <NodeTaskRow row={row} node={node} now={now} onOpen={onOpen} onDismiss={onDismiss} />;
+}
+
+function NodeTaskRow({
+  row,
+  node,
+  now,
+  onOpen,
+  onDismiss,
+}: {
+  row: CommandCentreActivityRow;
+  node: TeamNode;
+  now: number;
+  onOpen: OpenThread;
+  onDismiss: Dismiss;
+}) {
+  const finished = !["queued", "running", "waiting"].includes(row.status);
+  const { menuProps } = useTeamRowMenu(node, finished ? () => onDismiss([row]) : undefined);
+  return <TaskRowView row={row} now={now} onOpen={onOpen} menuProps={menuProps} />;
+}
+
+function Tasks({
+  rows,
+  model,
+  now,
+  onOpen,
+  onDismiss,
+}: {
+  rows: readonly CommandCentreActivityRow[];
+  model: TeamWorkspaceModel;
+  now: number;
+  onOpen: OpenThread;
+  onDismiss: Dismiss;
+}) {
+  return (
+    <ul>
+      {rows.map((row) => (
+        <TaskRow
+          key={row.key}
+          row={row}
+          // Only a task with a chat of its own: one without opens its parent, whose menu is not its.
+          node={row.agentKey === teamThreadKey(row.ref) ? findTeamNode(model, row.ref) : null}
+          now={now}
+          onOpen={onOpen}
+          onDismiss={onDismiss}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function FinishedToggle({
+  count,
+  open,
+  onToggle,
+}: {
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const gt = useGT();
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="flex w-full items-center gap-1.5 border-b border-arcade-divider px-3 py-2 text-start text-xs text-arcade-muted hover:text-arcade-text focus-visible:outline-2 focus-visible:outline-arcade-cyan"
+    >
+      {open ? (
+        <ChevronDownIcon aria-hidden className="size-3.5" />
+      ) : (
+        <ChevronRightIcon aria-hidden className="size-3.5" />
+      )}
+      {open ? gt`Hide finished (${{ count }})` : gt`Show finished (${{ count }})`}
+    </button>
+  );
+}
+
+function MasterHeader({
+  node,
+  group,
+  expanded,
+  working,
+  needsYou,
+  finished,
+  onToggle,
+  onOpen,
+}: {
+  node: TeamNode;
+  group: Group;
+  expanded: boolean;
+  working: number;
+  needsYou: number;
+  finished: number;
+  onToggle: () => void;
+  onOpen: OpenThread;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const status = group.activity?.status ?? "idle";
+  const { menuProps } = useTeamRowMenu(node);
+  const parts = [
+    working > 0 ? gt`${{ count: working }} working` : null,
+    needsYou > 0 ? gt`${{ count: needsYou }} need you` : null,
+    finished > 0 ? gt`${{ count: finished }} finished` : null,
+  ].filter((part) => part !== null);
+  return (
+    <div
+      className="flex items-stretch border border-current/65 bg-arcade-card hover:border-current"
+      {...menuProps}
+    >
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggle}
+        className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-start focus-visible:outline-2"
+      >
+        {expanded ? (
+          <ChevronDownIcon aria-hidden className="mt-1 size-4 shrink-0" />
+        ) : (
+          <ChevronRightIcon aria-hidden className="mt-1 size-4 shrink-0" />
+        )}
+        <AgentSprite master />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold wrap-anywhere">{node.thread.title}</span>
+          <span className="block text-xs text-arcade-muted">
+            {parts.length > 0 ? parts.join(" · ") : gt`Nothing delegated right now`}
+          </span>
+        </span>
+        <span className={`shrink-0 pt-0.5 text-xs ${statusColors[status]}`}>
+          {m(statusCopy[status])}
+        </span>
+      </button>
+      <button
+        type="button"
+        aria-label={gt`Open ${{ title: node.thread.title }}`}
+        onClick={() => onOpen(node.ref)}
+        className="flex shrink-0 items-center border-s border-current/30 px-2.5 text-arcade-muted hover:text-arcade-text focus-visible:outline-2"
+      >
+        <ArrowUpRightIcon aria-hidden className="size-4" />
+      </button>
+    </div>
   );
 }
 
 function MasterGroup({
   group,
+  model,
   now,
   onOpen,
   onDismiss,
 }: {
-  group: ReturnType<typeof groupCommandCentreTasks>["masters"][number];
+  group: Group;
+  model: TeamWorkspaceModel;
   now: number;
   onOpen: OpenThread;
   onDismiss: Dismiss;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const clearFailedStatus = useClearFailedStatus();
-  const { node, activity, tasks } = group;
-  const titleId = useId();
-  const status = activity?.status ?? "idle";
-  const completed = tasks.filter((task) => task.status === "done").length;
+  const { node, tasks } = group;
+  const { shown, finished, working, needsYou } = splitMasterTasks(tasks);
+  // Open on its own when something is going on; the person's own choice wins from then on.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const expanded = chosen ?? shown.length > 0;
+  const [finishedOpen, setFinishedOpen] = useState(false);
   return (
-    <article aria-labelledby={titleId} className="grid gap-3">
-      <h4
-        {...failureContextMenuProps(
-          activity?.status === "failed" ? activity : null,
-          clearFailedStatus,
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => onOpen(node.ref)}
-          className="flex w-full items-start gap-2 border border-current/65 bg-arcade-card px-3 py-2 text-start hover:border-current focus-visible:outline-2"
-        >
-          <AgentSprite master />
-          <span className="min-w-0 flex-1">
-            <span id={titleId} className="block text-sm font-semibold wrap-anywhere">
-              {node.thread.title}
-            </span>
-            {tasks.length > 0 ? (
-              <span className="block text-xs text-arcade-muted">
-                {gt`${{ completed }} of ${{ total: tasks.length }} tasks complete`}
-              </span>
-            ) : null}
-          </span>
-          <span className={`shrink-0 pt-0.5 text-xs ${statusColors[status]}`}>
-            {m(statusCopy[status])}
-          </span>
-        </button>
-      </h4>
-      {tasks.length > 0 ? (
-        <ul className={`command-task-branches ${tileGrid}`}>
-          {tasks.map((row) => (
-            <TaskRow key={row.key} row={row} now={now} onOpen={onOpen} onDismiss={onDismiss} />
-          ))}
-        </ul>
+    <article aria-label={node.thread.title} className="grid gap-2">
+      <MasterHeader
+        node={node}
+        group={group}
+        expanded={expanded}
+        working={working}
+        needsYou={needsYou}
+        finished={finished.length}
+        onToggle={() => setChosen(!expanded)}
+        onOpen={onOpen}
+      />
+      {expanded ? (
+        <div className="ms-3 border-s border-current/30">
+          {shown.length > 0 ? (
+            <Tasks rows={shown} model={model} now={now} onOpen={onOpen} onDismiss={onDismiss} />
+          ) : (
+            <p className="border-b border-arcade-divider px-3 py-2.5 text-xs text-arcade-muted">
+              {gt`Nothing is running or needs you.`}
+            </p>
+          )}
+          <FinishedToggle
+            count={finished.length}
+            open={finishedOpen}
+            onToggle={() => setFinishedOpen(!finishedOpen)}
+          />
+          {finishedOpen ? (
+            <Tasks rows={finished} model={model} now={now} onOpen={onOpen} onDismiss={onDismiss} />
+          ) : null}
+        </div>
       ) : null}
     </article>
   );
 }
 
-function MachineGroups({
+function MachineColumn({
   machine,
   index,
   masters,
   unassigned,
+  model,
   now,
   onOpen,
   onDismiss,
 }: {
   machine: TeamMachine;
   index: number;
-  masters: ReturnType<typeof groupCommandCentreTasks>["masters"];
+  masters: readonly Group[];
   unassigned: readonly CommandCentreActivityRow[];
+  model: TeamWorkspaceModel;
   now: number;
   onOpen: OpenThread;
   onDismiss: Dismiss;
@@ -281,38 +445,61 @@ function MachineGroups({
   const gt = useGT();
   const online = machine.state === "connected" && !machine.stale;
   const accent = index % 2 === 0 ? "text-arcade-cyan" : "text-arcade-amber";
+  const loose = splitMasterTasks(unassigned);
+  const [looseOpen, setLooseOpen] = useState(false);
+  // Masters with work going on come first.
+  const ordered = [...masters].sort(
+    (a, b) =>
+      Number(splitMasterTasks(b.tasks).shown.length > 0) -
+        Number(splitMasterTasks(a.tasks).shown.length > 0) ||
+      a.node.thread.title.localeCompare(b.node.thread.title),
+  );
   return (
     <section
       aria-label={machine.label}
-      className={`flex min-w-0 flex-col border border-current/30 ${accent}`}
+      className={`flex min-h-0 min-w-0 flex-col border border-current/30 ${accent}`}
     >
-      <header className="border-b border-current/25 bg-arcade-card px-4 py-3 text-xs">
+      <header className="shrink-0 border-b border-current/25 bg-arcade-card px-4 py-3 text-xs">
         <MachineStatus machine={machine} now={now} />
       </header>
       <div
-        className={`grid flex-1 content-start gap-6 p-4 ${online ? "" : "[&_button]:opacity-70"}`}
+        data-testid="machine-scroll"
+        className={`grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain p-4 max-h-[max(24rem,75dvh)] ${online ? "" : "[&_button]:opacity-70"}`}
       >
-        {masters.length > 0 ? (
-          <section aria-label={gt`Masters`} className="grid gap-6">
-            {masters.map((group) => (
-              <MasterGroup
-                key={group.node.key}
-                group={group}
+        {ordered.map((group) => (
+          <MasterGroup
+            key={group.node.key}
+            group={group}
+            model={model}
+            now={now}
+            onOpen={onOpen}
+            onDismiss={onDismiss}
+          />
+        ))}
+        {unassigned.length > 0 ? (
+          <section>
+            <h3 className="mb-2 text-xs font-semibold text-arcade-muted">{gt`Master unavailable`}</h3>
+            <Tasks
+              rows={loose.shown}
+              model={model}
+              now={now}
+              onOpen={onOpen}
+              onDismiss={onDismiss}
+            />
+            <FinishedToggle
+              count={loose.finished.length}
+              open={looseOpen}
+              onToggle={() => setLooseOpen(!looseOpen)}
+            />
+            {looseOpen ? (
+              <Tasks
+                rows={loose.finished}
+                model={model}
                 now={now}
                 onOpen={onOpen}
                 onDismiss={onDismiss}
               />
-            ))}
-          </section>
-        ) : null}
-        {unassigned.length > 0 ? (
-          <section>
-            <h3 className="mb-3 text-xs font-semibold text-arcade-muted">{gt`Master unavailable`}</h3>
-            <ul className={tileGrid}>
-              {unassigned.map((row) => (
-                <TaskRow key={row.key} row={row} now={now} onOpen={onOpen} onDismiss={onDismiss} />
-              ))}
-            </ul>
+            ) : null}
           </section>
         ) : null}
         {masters.length + unassigned.length === 0 ? (
@@ -397,7 +584,7 @@ export function CommandCentreMap({
           )}
         >
           {ordered.map((machine, index) => (
-            <MachineGroups
+            <MachineColumn
               key={machine.environmentId}
               machine={machine}
               index={index}
@@ -407,6 +594,7 @@ export function CommandCentreMap({
               unassigned={unassigned.filter(
                 (row) => row.ref.environmentId === machine.environmentId,
               )}
+              model={model}
               now={now}
               onOpen={onOpen}
               onDismiss={onDismiss}

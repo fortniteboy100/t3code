@@ -1,4 +1,4 @@
-import {
+﻿import {
   buildTeamWorkspace,
   findTeamNode,
   teamThreadKey,
@@ -7,12 +7,13 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { EnvironmentId, ProjectId, ThreadId, type TeamSharedThread } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { dismissContextMenu } from "../../contextMenuFallback";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { SidebarProvider } from "../ui/sidebar";
+import { TeamRenameDialogHost } from "./TeamRenameDialog";
 import { TeamThreadTreeRow } from "./TeamThreadTree";
 
 const here = EnvironmentId.make("env-here");
@@ -22,10 +23,16 @@ let routeRef: typeof openChat | null = openChat;
 
 vi.mock("../../hooks/useThreadRouteTarget", () => ({ useThreadRouteRef: () => routeRef }));
 const archiveThread = vi.fn(async () => ({ _tag: "Success" }));
+const deleteThread = vi.fn(async () => ({ _tag: "Success" }));
+const updateMetadata = vi.fn(async () => ({ _tag: "Success" }));
 const unarchiveThread = vi.fn(async () => ({ _tag: "Success" }));
 vi.mock("../../hooks/useThreadActions", () => ({
   useClearFailedStatus: () => vi.fn(),
-  useThreadActions: () => ({ archiveThread, unarchiveThread }),
+  useThreadActions: () => ({ archiveThread, unarchiveThread, deleteThread }),
+}));
+vi.mock("../../state/use-orchestration-command", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/use-orchestration-command")>()),
+  useOrchestrationCommand: () => updateMetadata,
 }));
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
@@ -79,6 +86,7 @@ async function rowFor(id: string, environmentId: EnvironmentId) {
       <ul>
         <TeamThreadTreeRow node={node} depth={0} tree={tree} />
       </ul>
+      <TeamRenameDialogHost />
     </SidebarProvider>,
   );
 }
@@ -140,4 +148,35 @@ it("archives a chat, and restores an archived one, from the right-click menu", a
   await screen.getByRole("button", { name: /Chat same/ }).click({ button: "right" });
   await page.getByRole("menuitem", { name: /Archive chat/ }).click();
   expect(archiveThread).toHaveBeenCalledWith({ environmentId: here, threadId: "same" });
+});
+
+it("renames a chat from the right-click menu, and refuses an empty name", async () => {
+  using _menu = { [Symbol.dispose]: dismissContextMenu };
+  routeRef = openChat;
+  updateMetadata.mockClear();
+  await using screen = await rowFor("same", here);
+  await screen.getByRole("button", { name: /Chat same/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Rename chat/ }).click();
+  const name = page.getByRole("textbox", { name: /Chat name/ });
+  await expect.element(name).toHaveValue("Chat same");
+  await name.fill("   ");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Chat name cannot be empty.");
+  expect(updateMetadata).not.toHaveBeenCalled();
+  await name.fill("Promo trailer");
+  await userEvent.keyboard("{Enter}");
+  expect(updateMetadata).toHaveBeenCalledWith({
+    environmentId: here,
+    input: { threadId: "same", title: "Promo trailer" },
+  });
+});
+
+it("deletes a chat from the right-click menu", async () => {
+  using _menu = { [Symbol.dispose]: dismissContextMenu };
+  routeRef = openChat;
+  deleteThread.mockClear();
+  await using screen = await rowFor("same", here);
+  await screen.getByRole("button", { name: /Chat same/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Delete chat/ }).click();
+  expect(deleteThread).toHaveBeenCalledWith({ environmentId: here, threadId: "same" });
 });
